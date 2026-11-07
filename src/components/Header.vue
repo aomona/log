@@ -3,22 +3,26 @@ import { Link } from "@void/vue";
 </script>
 
 <template>
-  <header class="flex flex-row h-50 w-full">
-    <div class="relative flex-1 flex justify-center items-center">
+  <header class="flex flex-row p-20 gap-48 justify-between items-center">
+    <div class="relative flex shrink-0 justify-center items-center">
       <h1>
         <Link
           href="/"
           class="flex flex-row h-21 select-none before:absolute before:inset-0 before:content-[''] focus-visible:outline-none focus-visible:before:outline-2 focus-visible:before:-outline-offset-2"
         >
           <span class="text-7xl">log.</span>
-          <picture>
+          <picture class="size-21 shrink-0">
             <source srcset="/avatar.avif" type="image/avif" />
-            <img src="/avatar.jpg" alt="aomona" class="rounded-full h-full" />
+            <img src="/avatar.jpg" alt="aomona" class="rounded-full size-full object-cover" />
           </picture>
         </Link>
       </h1>
     </div>
-    <div class="flex-1" />
-    <button class="flex-1 text-7xl select-none">search</button>
+    <input
+      class="text-7xl min-w-0 max-w-xl field-sizing-content cursor-pointer caret-current rounded-full px-10 focus:cursor-auto"
+      type="text"
+      aria-label="Search"
+      placeholder="Search"
+    />
   </header>
 </template>
