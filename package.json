@@ -21,6 +21,7 @@
     "test:markdown": "node --test tests/markdown-source.mjs"
   },
   "dependencies": {
+    "@lucide/vue": "^1.87.0",
     "@tailwindcss/vite": "^4.3.5",
     "@void/md": "^1.8.0",
     "hono": "^4.13.23",
