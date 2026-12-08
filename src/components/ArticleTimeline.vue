@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, useId, watch } from "vue";
 
 const props = defineProps<{
-  articles: { title: string; date: string }[];
+  articles: { href: string; title: string; date: string }[];
   active: number;
   progress: number;
 }>();
@@ -45,10 +45,26 @@ const ticks = computed(() =>
 );
 
 const rail = ref<HTMLElement>();
-const list = ref<HTMLOListElement>();
+const listRef = ref<{ $el: HTMLOListElement }>();
+const list = computed(() => listRef.value?.$el);
 let drag: { id: number; start: number; y: number; row: number } | undefined;
 let edgeFrame = 0;
 let edgeTime = 0;
+
+function onBeforeLeave(el: Element) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const item = el as HTMLElement;
+  item.style.top = `${item.offsetTop}px`;
+  item.style.left = "0";
+  item.style.right = "0";
+}
+
+function onLeaveCancelled(el: Element) {
+  const item = el as HTMLElement;
+  item.style.top = "";
+  item.style.left = "";
+  item.style.right = "";
+}
 
 function markerStyle(index: number) {
   const distance = (index - props.progress) / 3.2;
@@ -167,13 +183,15 @@ function onKey(event: KeyboardEvent) {
   }[event.key];
   if (next === undefined || next === row) return;
   event.preventDefault();
-  list.value?.children[next]?.querySelector("button")?.focus();
+  list.value
+    ?.querySelector<HTMLButtonElement>(`button[data-index="${ticks.value[next].index}"]`)
+    ?.focus();
   emit("select", ticks.value[next].index, true);
 }
 
 onMounted(followProgress);
 onUnmounted(() => cancelAnimationFrame(edgeFrame));
-watch(() => props.progress, followProgress, { flush: "post" });
+watch([() => props.progress, () => props.articles.length], followProgress, { flush: "post" });
 </script>
 
 <template>
@@ -186,11 +204,15 @@ watch(() => props.progress, followProgress, { flush: "post" });
     </p>
     <div
       ref="rail"
-      class="max-h-[min(100%,55dvh,26rem)] w-full overflow-y-auto overscroll-y-contain [touch-action:pan-x_pinch-zoom] [scrollbar-width:none]"
+      class="max-h-[min(100%,55dvh,26rem)] w-full overflow-x-hidden overflow-y-auto overscroll-y-contain [touch-action:pan-x_pinch-zoom] [scrollbar-width:none]"
     >
-      <ol
-        ref="list"
-        class="select-none"
+      <TransitionGroup
+        ref="listRef"
+        tag="ol"
+        name="timeline-tick"
+        class="relative select-none"
+        @before-leave="onBeforeLeave"
+        @leave-cancelled="onLeaveCancelled"
         @keydown="onKey"
         @pointerdown="onPointerDown"
         @pointermove="onPointerMove"
@@ -199,7 +221,7 @@ watch(() => props.progress, followProgress, { flush: "post" });
         @pointercancel="onPointerEnd"
         @lostpointercapture="onPointerEnd"
       >
-        <li v-for="tick in ticks" :key="tick.index">
+        <li v-for="tick in ticks" :key="tick.href">
           <button
             type="button"
             :data-index="tick.index"
@@ -239,7 +261,39 @@ watch(() => props.progress, followProgress, { flush: "post" });
             </span>
           </button>
         </li>
-      </ol>
+      </TransitionGroup>
     </div>
   </nav>
 </template>
+
+<style scoped>
+@media (prefers-reduced-motion: no-preference) {
+  .timeline-tick-move {
+    transition: transform 360ms cubic-bezier(0.22, 1, 0.36, 1) 45ms;
+  }
+
+  .timeline-tick-enter-active {
+    transition:
+      opacity 280ms ease-out 70ms,
+      translate 320ms cubic-bezier(0.22, 1, 0.36, 1) 70ms;
+  }
+
+  .timeline-tick-leave-active {
+    position: absolute;
+    pointer-events: none;
+    transition:
+      opacity 220ms cubic-bezier(0.32, 0, 0.2, 1),
+      translate 240ms cubic-bezier(0.32, 0, 0.2, 1);
+  }
+
+  .timeline-tick-enter-from {
+    opacity: 0;
+    translate: -0.5rem 0;
+  }
+
+  .timeline-tick-leave-to {
+    opacity: 0;
+    translate: 1rem 0;
+  }
+}
+</style>

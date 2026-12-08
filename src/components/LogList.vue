@@ -4,58 +4,111 @@ import { Link } from "@void/vue";
 import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from "vue";
 import ArticleCard from "@/components/ArticleCard.vue";
 import ArticleTimeline from "@/components/ArticleTimeline.vue";
+import {
+  buildSearchIndex,
+  matchesArticle,
+  type SearchIndexEntry,
+  searchQuery,
+  setSearchQuery,
+  syncSearchFromUrl,
+  toggleTagFilter,
+} from "@/lib/articleSearch";
 import { calculateMinutesToRead } from "@/lib/calculateMinutesToRead";
 import { getMarkdownSource } from "@/lib/markdown";
 
-const articles = [...pages]
+const searchIndexByHref = new Map<string, SearchIndexEntry>();
+const zIndexByHref = new Map<string, number>();
+const allArticles = [...pages]
   .sort((a, b) => new Date(a.frontmatter.date).getTime() - new Date(b.frontmatter.date).getTime())
-  .map((page) => ({
-    title: page.title,
-    minutesToRead: calculateMinutesToRead(getMarkdownSource(page.path)),
-    date: new Date(page.frontmatter.date).toISOString().slice(0, 10),
-    location: page.frontmatter.location,
-    tags: page.frontmatter.tags,
-    href: page.path.replace(/\.md$/, ""),
-  }));
+  .map((page, index, list) => {
+    const source = getMarkdownSource(page.path);
+    const article = {
+      title: page.title,
+      minutesToRead: calculateMinutesToRead(source),
+      date: new Date(page.frontmatter.date).toISOString().slice(0, 10),
+      location: page.frontmatter.location,
+      tags: page.frontmatter.tags,
+      href: page.path.replace(/\.md$/, ""),
+    };
+    searchIndexByHref.set(article.href, buildSearchIndex(article, source));
+    zIndexByHref.set(article.href, list.length - index);
+    return article;
+  });
+
+type ArticleItem = (typeof allArticles)[number];
+
+interface ExitingCard {
+  id: number;
+  article: ArticleItem;
+  offset: number;
+  depth: number;
+  past: number;
+  rear: number;
+  leaving: boolean;
+  opacity: number;
+  zIndex: number;
+  delay: number;
+}
 
 // The reference advances one card per 160px at 55% scroll sensitivity.
 const scrollPerCard = 290;
 const rearCards = 3;
-const newestIndex = Math.max(0, articles.length - 1);
-const initialCard = Math.max(0, newestIndex - rearCards);
-const scrollDistance = newestIndex * scrollPerCard;
+const filteredArticles = computed(() =>
+  allArticles.filter((article) => {
+    const entry = searchIndexByHref.get(article.href);
+    return entry ? matchesArticle(entry, searchQuery.value) : true;
+  }),
+);
+const newestIndex = computed(() => Math.max(0, filteredArticles.value.length - 1));
+const initialCard = Math.max(0, Math.max(0, allArticles.length - 1) - rearCards);
+const scrollDistance = computed(() => newestIndex.value * scrollPerCard);
 const cardHelpId = useId();
 const scrollport = ref<HTMLElement>();
 const stage = ref<HTMLElement>();
 const progress = ref(initialCard);
-const active = computed(() => Math.round(progress.value));
+const active = computed(() => Math.max(0, Math.min(newestIndex.value, Math.round(progress.value))));
 const trail = ref(0);
 const spread = ref(0);
 const liveAnnouncement = ref("");
+const isReflowing = ref(false);
+const exitingCards = ref<ExitingCard[]>([]);
+const enteringHrefs = ref(new Set<string>());
 let frame = 0;
 let settleTimer = 0;
 let announceTimer = 0;
+let reflowTimer = 0;
+let exitTimer = 0;
+let exitId = 0;
 let lastFrame = 0;
 let spreadSpeed = 0;
 let reducedMotion: MediaQueryList | undefined;
 let target = initialCard;
 let pendingCardFocus: number | undefined;
 let lastAnnounced = initialCard;
+let suppressScroll = false;
+let mounted = false;
 
 function formatJapaneseDate(date: string) {
   const [year, month, day] = date.split("-");
   return `${year}年${Number(month)}月${Number(day)}日`;
 }
 
+function cardOpacity(index: number, currentProgress: number) {
+  return Math.max(
+    0,
+    Math.min(1, index - currentProgress + 2, currentProgress + rearCards + 1 - index),
+  );
+}
+
 function announceSettled() {
   window.clearTimeout(announceTimer);
   const index = active.value;
   if (index === lastAnnounced) return;
-  const article = articles[index];
+  const article = filteredArticles.value[index];
   if (!article) return;
   lastAnnounced = index;
-  const position = newestIndex - index + 1;
-  liveAnnouncement.value = `全${articles.length}件中${position}件目: ${formatJapaneseDate(article.date)} ${article.title}`;
+  const position = newestIndex.value - index + 1;
+  liveAnnouncement.value = `全${filteredArticles.value.length}件中${position}件目: ${formatJapaneseDate(article.date)} ${article.title}`;
 }
 
 function scheduleAnnounce(delay = 250) {
@@ -65,7 +118,13 @@ function scheduleAnnounce(delay = 250) {
 
 function measureProgress() {
   const distance = scrollport.value?.scrollTop ?? 0;
-  return newestIndex - Math.max(0, Math.min(distance, scrollDistance)) / scrollPerCard;
+  return newestIndex.value - Math.max(0, Math.min(distance, scrollDistance.value)) / scrollPerCard;
+}
+
+function stopReflow() {
+  window.clearTimeout(reflowTimer);
+  isReflowing.value = false;
+  if (enteringHrefs.value.size) enteringHrefs.value = new Set();
 }
 
 function animate(time: number) {
@@ -97,6 +156,8 @@ function animate(time: number) {
 }
 
 function onScroll() {
+  if (suppressScroll) return;
+  if (isReflowing.value) stopReflow();
   target = measureProgress();
   if (!frame && target !== progress.value) frame = requestAnimationFrame(animate);
 
@@ -110,6 +171,7 @@ function onScroll() {
 }
 
 function onScrollEnd() {
+  if (suppressScroll) return;
   if (Math.abs(target - progress.value) <= 0.01) scheduleAnnounce(120);
 }
 
@@ -118,6 +180,9 @@ function onReducedMotionChange() {
   cancelAnimationFrame(frame);
   frame = 0;
   window.clearTimeout(settleTimer);
+  window.clearTimeout(exitTimer);
+  stopReflow();
+  exitingCards.value = [];
   progress.value = target;
   trail.value = 0;
   spread.value = 0;
@@ -141,9 +206,10 @@ function onTimelineWheel(event: WheelEvent) {
 
 function scrollToCard(index: number, instant = false) {
   window.clearTimeout(settleTimer);
-  const next = Math.max(0, Math.min(articles.length - 1, index));
+  if (isReflowing.value) stopReflow();
+  const next = Math.max(0, Math.min(filteredArticles.value.length - 1, index));
   scrollport.value?.scrollTo({
-    top: (newestIndex - next) * scrollPerCard,
+    top: (newestIndex.value - next) * scrollPerCard,
     behavior: instant || reducedMotion?.matches ? "instant" : "smooth",
   });
 }
@@ -169,17 +235,18 @@ function onKey(event: KeyboardEvent) {
     return;
   }
   const current = pendingCardFocus ?? active.value;
+  const maxIndex = newestIndex.value;
   const next = {
     ArrowDown: current - 1,
     ArrowRight: current + 1,
     ArrowUp: current + 1,
     ArrowLeft: current - 1,
-    PageUp: Math.min(newestIndex, current + rearCards),
+    PageUp: Math.min(maxIndex, current + rearCards),
     PageDown: Math.max(0, current - rearCards),
-    Home: newestIndex,
+    Home: maxIndex,
     End: 0,
   }[event.key];
-  if (next === undefined || next === current || next < 0 || next > newestIndex) return;
+  if (next === undefined || next === current || next < 0 || next > maxIndex) return;
   event.preventDefault();
   selectCard(next, true);
 }
@@ -187,6 +254,121 @@ function onKey(event: KeyboardEvent) {
 function onFocusOut(event: FocusEvent) {
   if (!stage.value?.contains(event.relatedTarget as Node | null)) pendingCardFocus = undefined;
 }
+
+function onSelectTag(tag: string) {
+  toggleTagFilter(tag);
+}
+
+function clearSearch() {
+  setSearchQuery("");
+}
+
+function syncScrollPosition(nextIndex: number) {
+  suppressScroll = true;
+  nextTick(() => {
+    if (scrollport.value) {
+      scrollport.value.scrollTop = (newestIndex.value - nextIndex) * scrollPerCard;
+    }
+    requestAnimationFrame(() => {
+      suppressScroll = false;
+    });
+  });
+}
+
+watch(filteredArticles, (nextList, prevList) => {
+  if (!mounted) return;
+  const prevProgress = progress.value;
+  const prevNewest = Math.max(0, prevList.length - 1);
+  const prevActive = Math.max(0, Math.min(prevNewest, Math.round(prevProgress)));
+  const prevRear = Math.min(rearCards, Math.max(0, prevNewest - prevProgress));
+  const nextHrefs = new Set(nextList.map((article) => article.href));
+  const prevVisibleHrefs = new Set<string>();
+  const newExits: ExitingCard[] = [];
+
+  for (let i = 0; i < prevList.length; i++) {
+    if (i < prevActive - 1 || i > prevActive + rearCards) continue;
+    const article = prevList[i];
+    prevVisibleHrefs.add(article.href);
+    if (!reducedMotion?.matches && !nextHrefs.has(article.href)) {
+      const offset = i - prevProgress;
+      newExits.push({
+        id: ++exitId,
+        article,
+        offset,
+        depth: Math.max(0, Math.min(1, offset / rearCards)),
+        past: Math.max(0, prevProgress - i),
+        rear: prevRear,
+        leaving: i < prevProgress,
+        opacity: cardOpacity(i, prevProgress),
+        zIndex: zIndexByHref.get(article.href) ?? 0,
+        delay: Math.max(0, Math.round(offset)) * 28,
+      });
+    }
+  }
+
+  const preservedActiveHref = prevList[prevActive]?.href;
+  const preservedIndex = preservedActiveHref
+    ? nextList.findIndex((article) => article.href === preservedActiveHref)
+    : -1;
+  const newNewest = Math.max(0, nextList.length - 1);
+  const nextIndex =
+    preservedIndex !== -1
+      ? preservedIndex
+      : nextList.length === 0
+        ? 0
+        : reducedMotion?.matches
+          ? newNewest
+          : Math.max(0, newNewest - Math.min(rearCards, newNewest));
+
+  cancelAnimationFrame(frame);
+  frame = 0;
+  window.clearTimeout(settleTimer);
+  trail.value = 0;
+  spread.value = 0;
+  spreadSpeed = 0;
+  lastFrame = 0;
+  pendingCardFocus = undefined;
+
+  if (!reducedMotion?.matches) {
+    const keptExits = exitingCards.value.filter((ghost) => !nextHrefs.has(ghost.article.href));
+    exitingCards.value = [...keptExits, ...newExits];
+    window.clearTimeout(exitTimer);
+    if (exitingCards.value.length) {
+      exitTimer = window.setTimeout(() => {
+        exitingCards.value = [];
+      }, 420);
+    }
+
+    const entering = new Set<string>();
+    for (let i = 0; i < nextList.length; i++) {
+      if (i < nextIndex - 1 || i > nextIndex + rearCards) continue;
+      if (!prevVisibleHrefs.has(nextList[i].href)) entering.add(nextList[i].href);
+    }
+    enteringHrefs.value = entering;
+    isReflowing.value = true;
+    window.clearTimeout(reflowTimer);
+    reflowTimer = window.setTimeout(stopReflow, 460);
+  } else {
+    exitingCards.value = [];
+    stopReflow();
+  }
+
+  progress.value = target = nextIndex;
+  lastAnnounced = nextIndex;
+  syncScrollPosition(nextIndex);
+
+  window.clearTimeout(announceTimer);
+  const trimmed = searchQuery.value.trim();
+  announceTimer = window.setTimeout(() => {
+    if (!trimmed) {
+      liveAnnouncement.value = `絞り込みを解除しました: 全${allArticles.length}件の記事`;
+    } else if (nextList.length === 0) {
+      liveAnnouncement.value = `「${trimmed}」に一致する記事はありません`;
+    } else {
+      liveAnnouncement.value = `「${trimmed}」で絞り込み: ${nextList.length}件の記事`;
+    }
+  }, 260);
+});
 
 watch(active, async (index) => {
   const group = stage.value;
@@ -211,10 +393,15 @@ watch(active, async (index) => {
 onMounted(() => {
   reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   reducedMotion.addEventListener("change", onReducedMotionChange);
-  const startCard = reducedMotion.matches ? newestIndex : initialCard;
-  if (scrollport.value) scrollport.value.scrollTop = (newestIndex - startCard) * scrollPerCard;
+  syncSearchFromUrl();
+  const maxIndex = newestIndex.value;
+  const startCard = reducedMotion.matches
+    ? maxIndex
+    : Math.max(0, maxIndex - Math.min(rearCards, maxIndex));
+  if (scrollport.value) scrollport.value.scrollTop = (maxIndex - startCard) * scrollPerCard;
   progress.value = target = measureProgress();
   lastAnnounced = Math.round(progress.value);
+  mounted = true;
   window.addEventListener("resize", onScroll);
 });
 
@@ -224,6 +411,8 @@ onUnmounted(() => {
   cancelAnimationFrame(frame);
   window.clearTimeout(settleTimer);
   window.clearTimeout(announceTimer);
+  window.clearTimeout(reflowTimer);
+  window.clearTimeout(exitTimer);
 });
 </script>
 
@@ -240,7 +429,7 @@ onUnmounted(() => {
       @scrollend="onScrollEnd"
     >
       <div
-        v-if="articles.length"
+        v-if="filteredArticles.length || exitingCards.length"
         class="journal relative"
         :style="{ '--scroll-distance': `${scrollDistance}px` }"
       >
@@ -273,21 +462,57 @@ onUnmounted(() => {
               </filter>
             </defs>
           </svg>
+          <div
+            v-if="!filteredArticles.length"
+            class="empty-state absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 px-4 text-center"
+          >
+            <p class="text-sm text-zinc-600 dark:text-zinc-300">
+              「{{ searchQuery.trim() }}」に一致する記事はありません
+            </p>
+            <button
+              type="button"
+              class="min-h-9 cursor-pointer rounded-full border border-zinc-500 px-4 py-1 text-sm text-zinc-900 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700 forced-colors:border-[ButtonText] forced-colors:focus-visible:outline-[Highlight] dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-300"
+              @click="clearSearch"
+            >
+              絞り込みを解除
+            </button>
+          </div>
           <ul
             role="list"
             class="absolute inset-0 motion-reduce:filter-none!"
             :style="{
-              '--rear': Math.min(rearCards, newestIndex - progress),
+              '--rear': Math.min(rearCards, Math.max(0, newestIndex - progress)),
               '--spread': spread,
               filter: Math.abs(trail) > 0.18 ? 'url(#journal-motion-trail)' : undefined,
             }"
           >
             <li
-              v-for="(article, index) in articles"
+              v-for="ghost in exitingCards"
+              :key="`exit:${ghost.id}`"
+              aria-hidden="true"
+              inert
+              class="sheet sheet--exiting pointer-events-none absolute left-1/2 rounded-xl border border-black/45 bg-white [corner-shape:superellipse(2)] forced-colors:border-[CanvasText] dark:border-white/42 dark:bg-zinc-950"
+              :class="{ 'sheet--leaving': ghost.leaving }"
+              :style="{
+                '--offset': ghost.offset,
+                '--depth': ghost.depth,
+                '--past': ghost.past,
+                '--rear': ghost.rear,
+                '--exit-opacity': ghost.opacity,
+                '--exit-delay': `${ghost.delay}ms`,
+                zIndex: ghost.zIndex,
+              }"
+            >
+              <ArticleCard v-bind="ghost.article" :interactive-tags="false" />
+            </li>
+            <li
+              v-for="(article, index) in filteredArticles"
               :key="article.href"
               class="sheet group/card absolute left-1/2 rounded-xl border border-black/45 bg-white [corner-shape:superellipse(2)] forced-colors:border-[CanvasText] dark:border-white/42 dark:bg-zinc-950"
               :class="{
                 'sheet--leaving': index < progress,
+                'sheet--reflow': isReflowing && !enteringHrefs.has(article.href),
+                'sheet--entering': enteringHrefs.has(article.href),
                 'hover:border-black/75 focus-within:border-black/75 dark:hover:border-white/75 dark:focus-within:border-white/75':
                   index !== active,
                 'motion-reduce:invisible': index !== active,
@@ -296,11 +521,9 @@ onUnmounted(() => {
                 '--offset': index - progress,
                 '--depth': Math.max(0, Math.min(1, (index - progress) / rearCards)),
                 '--past': Math.max(0, progress - index),
-                opacity: Math.max(
-                  0,
-                  Math.min(1, index - progress + 2, progress + rearCards + 1 - index),
-                ),
-                zIndex: articles.length - index,
+                '--target-opacity': cardOpacity(index, progress),
+                opacity: cardOpacity(index, progress),
+                zIndex: zIndexByHref.get(article.href) ?? 0,
               }"
               :inert="index < active - 1 || index > active + rearCards"
             >
@@ -308,6 +531,7 @@ onUnmounted(() => {
                 <ArticleCard
                   v-bind="article"
                   :described-by="index === active ? cardHelpId : undefined"
+                  @select-tag="onSelectTag"
                 />
               </div>
               <Link
@@ -330,13 +554,27 @@ onUnmounted(() => {
           </ul>
         </div>
       </div>
-      <p v-else class="grid h-full place-items-center text-sm text-zinc-600 dark:text-zinc-300">
-        記事はまだありません
-      </p>
+      <div v-else class="flex h-full flex-col items-center justify-center gap-3 px-4 text-center">
+        <p class="text-sm text-zinc-600 dark:text-zinc-300">
+          {{
+            allArticles.length
+              ? `「${searchQuery.trim()}」に一致する記事はありません`
+              : "記事はまだありません"
+          }}
+        </p>
+        <button
+          v-if="allArticles.length && searchQuery.trim()"
+          type="button"
+          class="min-h-9 cursor-pointer rounded-full border border-zinc-500 px-4 py-1 text-sm text-zinc-900 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700 forced-colors:border-[ButtonText] forced-colors:focus-visible:outline-[Highlight] dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-300"
+          @click="clearSearch"
+        >
+          絞り込みを解除
+        </button>
+      </div>
     </div>
     <ArticleTimeline
-      v-if="articles.length"
-      :articles="articles"
+      v-if="filteredArticles.length || exitingCards.length"
+      :articles="filteredArticles"
       :active="active"
       :progress="progress"
       @select="scrollToCard"
@@ -391,14 +629,15 @@ onUnmounted(() => {
     44px,
     max(0px, (var(--stage-height) - var(--sheet-height) - var(--rear) * var(--gap)) / 2 - 8px)
   );
+  --sheet-x: calc(
+    -50% + var(--shift-x) - sin(min(90deg, max(0, var(--offset)) * 18deg)) * var(--arc-width)
+  );
+  --sheet-y: calc(
+    -1 * max(0, var(--offset)) * var(--gap) - var(--spread) * var(--spread-room) * var(--depth) *
+      var(--depth)
+  );
   top: var(--stack-top);
-  translate: calc(
-      -50% + var(--shift-x) - sin(min(90deg, max(0, var(--offset)) * 18deg)) * var(--arc-width)
-    )
-    calc(
-      -1 * max(0, var(--offset)) * var(--gap) - var(--spread) * var(--spread-room) * var(--depth) *
-        var(--depth)
-    );
+  translate: var(--sheet-x) var(--sheet-y);
 }
 
 .sheet--leaving {
@@ -407,8 +646,62 @@ onUnmounted(() => {
   --peek-travel: calc(
     (var(--stage-height) + var(--sheet-height) - var(--rear) * var(--gap)) / 2 - var(--peek)
   );
-  translate: calc(-50% + var(--shift-x))
-    calc(var(--eased-exit) * var(--peek-travel) + max(0, var(--past) - 1) * (var(--peek) + 10px));
+  --sheet-x: calc(-50% + var(--shift-x));
+  --sheet-y: calc(
+    var(--eased-exit) * var(--peek-travel) + max(0, var(--past) - 1) * (var(--peek) + 10px)
+  );
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sheet--reflow {
+    transition:
+      translate 380ms cubic-bezier(0.22, 1, 0.36, 1) 45ms,
+      top 380ms cubic-bezier(0.22, 1, 0.36, 1) 45ms,
+      opacity 320ms ease-out 45ms;
+  }
+
+  .sheet--exiting {
+    animation: sheet-filter-exit 280ms cubic-bezier(0.32, 0, 0.2, 1) var(--exit-delay, 0ms) both;
+  }
+
+  .sheet--entering {
+    animation: sheet-filter-enter 360ms cubic-bezier(0.22, 1, 0.36, 1) 70ms both;
+  }
+
+  .empty-state {
+    animation: empty-state-enter 260ms ease-out 120ms both;
+  }
+}
+
+@keyframes sheet-filter-exit {
+  from {
+    opacity: var(--exit-opacity, 1);
+    translate: var(--sheet-x) var(--sheet-y);
+  }
+  to {
+    opacity: 0;
+    translate: calc(var(--sheet-x) + min(7rem, 26cqw)) var(--sheet-y);
+  }
+}
+
+@keyframes sheet-filter-enter {
+  from {
+    opacity: 0;
+    translate: calc(var(--sheet-x) - min(3.5rem, 14cqw)) var(--sheet-y);
+  }
+  to {
+    opacity: var(--target-opacity, 1);
+    translate: var(--sheet-x) var(--sheet-y);
+  }
+}
+
+@keyframes empty-state-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
