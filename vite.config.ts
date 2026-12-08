@@ -43,6 +43,9 @@ export default defineConfig({
   fmt: {
     htmlWhitespaceSensitivity: "ignore",
   },
+  test: {
+    exclude: ["**/node_modules/**", "**/.git/**", "editor/**"],
+  },
   run: {
     tasks: {
       "ci-check": {

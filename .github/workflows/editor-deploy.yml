@@ -1,0 +1,101 @@
+name: Editor CI & Deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "editor/**"
+      - "src/styles/**"
+      - "src/types/frontmatter.ts"
+      - "src/lib/calculateMinutesToRead.ts"
+      - ".github/workflows/editor-deploy.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "editor/**"
+      - "src/styles/**"
+      - "src/types/frontmatter.ts"
+      - "src/lib/calculateMinutesToRead.ts"
+      - ".github/workflows/editor-deploy.yml"
+
+concurrency:
+  group: editor-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Editor Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: editor
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        id: node
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        id: bun
+        with:
+          bun-version-file: editor/package.json
+      - name: Cache Bun dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: editor-bun-deps-${{ runner.os }}-${{ runner.arch }}-${{ steps.node.outputs.node-version }}-${{ steps.bun.outputs.bun-version }}-${{ hashFiles('editor/bun.lock') }}
+          restore-keys: |
+            editor-bun-deps-${{ runner.os }}-${{ runner.arch }}-${{ steps.node.outputs.node-version }}-${{ steps.bun.outputs.bun-version }}-
+      - run: bun ci
+      - name: Check
+        run: bun run vp run ci-check
+      - name: Typecheck
+        run: bun run vp run ci-typecheck
+      - name: Test
+        run: bun run vp run ci-test
+      - name: Build
+        run: |
+          bun run vp run ci-build
+          test -f .cloudflare/output/v0/workers/default/worker.config.json
+        env:
+          VOID_CLOUDFLARE_DEPLOY_BUILD: "1"
+
+  deploy:
+    needs: checks
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: editor
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        id: node
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        id: bun
+        with:
+          bun-version-file: editor/package.json
+      - name: Cache Bun dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: editor-bun-deps-${{ runner.os }}-${{ runner.arch }}-${{ steps.node.outputs.node-version }}-${{ steps.bun.outputs.bun-version }}-${{ hashFiles('editor/bun.lock') }}
+          restore-keys: |
+            editor-bun-deps-${{ runner.os }}-${{ runner.arch }}-${{ steps.node.outputs.node-version }}-${{ steps.bun.outputs.bun-version }}-
+      - run: bun ci
+      - name: Deploy Editor to Cloudflare Workers
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_WORKERS_SUBDOMAIN: ${{ vars.CLOUDFLARE_WORKERS_SUBDOMAIN }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: bun run void deploy --platform cloudflare
