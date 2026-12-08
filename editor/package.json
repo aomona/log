@@ -28,7 +28,7 @@
     "@tiptap/pm": "^3.35.2",
     "@tiptap/starter-kit": "^3.35.2",
     "@tiptap/vue-3": "^3.35.2",
-    "@void/md": "^1.8.0",
+    "@void/md": "1.13.1",
     "hono": "^4.13.23",
     "markdown-it": "^15.0.3",
     "tailwindcss": "^4.3.5",
@@ -39,15 +39,14 @@
   "devDependencies": {
     "@types/markdown-it": "^14.2.0",
     "@types/turndown": "^5.0.6",
-    "@void/vue": "1.8.0",
+    "@void/vue": "1.13.1",
     "typescript": "^6.0.3",
     "vite": "npm:@voidzero-dev/vite-plus-core@1.5.0",
     "vite-plus": "1.5.0",
-    "void": "1.8.0",
+    "void": "1.13.1",
     "vue-tsc": "^3.3.14"
   },
   "overrides": {
-    "@cloudflare/vite-plugin": "2.0.0-beta.v.17",
     "vite@*": "npm:@voidzero-dev/vite-plus-core@1.5.0"
   },
   "packageManager": "bun@1.4.4",

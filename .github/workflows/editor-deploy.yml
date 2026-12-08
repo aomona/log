@@ -61,7 +61,7 @@ jobs:
       - name: Build
         run: |
           bun run vp run ci-build
-          test -f .cloudflare/output/v0/workers/default/worker.config.json
+          test -f .cloudflare/output/v1/workers/default/worker.config.json || test -f .cloudflare/output/v0/workers/default/worker.config.json
         env:
           VOID_CLOUDFLARE_DEPLOY_BUILD: "1"
 
