@@ -29,8 +29,6 @@ interface ArticleItem {
   location: string;
   tags?: [string?, string?];
   href: string;
-  body?: string;
-  isDummy?: boolean;
 }
 
 const searchIndexByHref = new Map<string, SearchIndexEntry>();
@@ -55,9 +53,6 @@ const dummyArticles = ref<DummyArticleItem[]>([]);
 const dummyVisible = ref(false);
 const dummyLoading = ref(false);
 const dummyError = ref<string | null>(null);
-const previewArticle = ref<DummyArticleItem | null>(null);
-const previewDialogRef = ref<HTMLDialogElement>();
-const previewTitleId = useId();
 
 const allArticles = computed<ArticleItem[]>(() => {
   if (!dummyVisible.value || !dummyArticles.value.length) return realArticles;
@@ -254,7 +249,7 @@ function scrollToCard(index: number, instant = false) {
 
 function selectCard(index: number, instant = false) {
   pendingCardFocus = index;
-  const activeLink = stage.value?.querySelector("[data-active-card] h2 :is(a, button)");
+  const activeLink = stage.value?.querySelector("[data-active-card] a");
   if (document.activeElement !== activeLink || Math.abs(index - active.value) > 1) {
     stage.value?.focus({ preventScroll: true });
   }
@@ -307,7 +302,6 @@ async function toggleDummyArticles() {
 
   if (dummyVisible.value) {
     dummyVisible.value = false;
-    closeDummyPreview();
     liveAnnouncement.value = "ダミー記事を非表示にしました";
     return;
   }
@@ -333,32 +327,6 @@ async function toggleDummyArticles() {
     liveAnnouncement.value = dummyError.value;
   } finally {
     dummyLoading.value = false;
-  }
-}
-
-function openDummyPreview(article: ArticleItem) {
-  if (!article.isDummy) return;
-  previewArticle.value = article as DummyArticleItem;
-  nextTick(() => {
-    previewDialogRef.value?.showModal();
-  });
-}
-
-function closeDummyPreview() {
-  previewDialogRef.value?.close();
-}
-
-function onPreviewDialogClick(event: MouseEvent) {
-  const dialog = previewDialogRef.value;
-  if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;
-  const rect = dialog.getBoundingClientRect();
-  const inside =
-    event.clientX >= rect.left &&
-    event.clientX <= rect.right &&
-    event.clientY >= rect.top &&
-    event.clientY <= rect.bottom;
-  if (!inside) {
-    dialog.close();
   }
 }
 
@@ -473,7 +441,7 @@ watch(active, async (index) => {
   const group = stage.value;
   if (!group) return;
   const focused = document.activeElement;
-  const focusedCard = group.querySelector("[data-active-card] h2 :is(a, button)");
+  const focusedCard = group.querySelector("[data-active-card] a");
   if (
     !((focused === group && pendingCardFocus === index) || (focusedCard && focused === focusedCard))
   ) {
@@ -485,9 +453,7 @@ watch(active, async (index) => {
     index === active.value &&
     (document.activeElement === focused || document.activeElement === document.body)
   ) {
-    group
-      .querySelector<HTMLElement>("[data-active-card] h2 :is(a, button)")
-      ?.focus({ preventScroll: true });
+    group.querySelector<HTMLElement>("[data-active-card] a")?.focus({ preventScroll: true });
   }
 });
 
@@ -633,19 +599,10 @@ onUnmounted(() => {
                   v-bind="article"
                   :described-by="index === active ? cardHelpId : undefined"
                   @select-tag="onSelectTag"
-                  @open-dummy="openDummyPreview(article)"
                 />
               </div>
-              <button
-                v-if="article.isDummy && index > active && index <= active + rearCards"
-                type="button"
-                tabindex="-1"
-                class="absolute inset-0 cursor-pointer rounded-[inherit] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-700 forced-colors:focus-visible:outline-[Highlight] dark:focus-visible:outline-sky-300"
-                :aria-label="article.title"
-                @click="openDummyPreview(article)"
-              ></button>
               <Link
-                v-else-if="index > active && index <= active + rearCards"
+                v-if="index > active && index <= active + rearCards"
                 :href="article.href"
                 prefetch="hover"
                 tabindex="-1"
@@ -731,55 +688,6 @@ onUnmounted(() => {
       @select="scrollToCard"
       @wheel="onTimelineWheel"
     />
-    <dialog
-      ref="previewDialogRef"
-      :aria-labelledby="previewTitleId"
-      closedby="any"
-      class="dummy-preview-dialog m-auto w-[min(38rem,calc(100vw-2rem))] rounded-xl border border-black/45 bg-white p-6 text-zinc-950 [corner-shape:superellipse(2)] dark:border-white/42 dark:bg-zinc-950 dark:text-zinc-100"
-      @click="onPreviewDialogClick"
-    >
-      <template v-if="previewArticle">
-        <div
-          class="mb-3 flex items-center justify-between gap-2 text-xs text-zinc-500 dark:text-zinc-400"
-        >
-          <span class="tabular-nums">
-            {{ previewArticle.date }} · {{ previewArticle.minutesToRead }} min to read
-          </span>
-          <span
-            class="rounded-full border border-zinc-300 px-2 py-0.5 text-[0.7rem] dark:border-zinc-700"
-          >
-            Dummy API Preview
-          </span>
-        </div>
-        <h2 :id="previewTitleId" class="text-xl leading-snug font-medium">
-          {{ previewArticle.title }}
-        </h2>
-        <p class="mt-4 text-sm leading-7 whitespace-pre-line text-zinc-700 dark:text-zinc-300">
-          {{ previewArticle.body }}
-        </p>
-        <div
-          v-if="previewArticle.tags.some(Boolean)"
-          class="mt-4 flex flex-wrap gap-1.5 text-xs text-zinc-600 dark:text-zinc-400"
-        >
-          <span
-            v-for="tag in previewArticle.tags.filter(Boolean)"
-            :key="tag"
-            class="rounded-full border border-zinc-300 px-2.5 py-0.5 dark:border-zinc-700"
-          >
-            #{{ tag }}
-          </span>
-        </div>
-        <div class="mt-6 flex justify-end">
-          <button
-            type="button"
-            class="min-h-9 cursor-pointer rounded-full border border-zinc-500 px-4 py-1 text-sm text-zinc-900 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-300"
-            @click="closeDummyPreview"
-          >
-            閉じる
-          </button>
-        </div>
-      </template>
-    </dialog>
   </section>
 </template>
 
@@ -913,15 +821,5 @@ onUnmounted(() => {
     top: calc(50% - var(--sheet-height) / 2);
     translate: -50% 0;
   }
-}
-
-.dummy-preview-dialog:modal {
-  overscroll-behavior: contain;
-}
-
-.dummy-preview-dialog::backdrop {
-  background: rgb(0 0 0 / 0.45);
-  overflow: hidden;
-  overscroll-behavior: contain;
 }
 </style>
