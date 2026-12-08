@@ -7,11 +7,20 @@ export default defineConfig({
   },
   output: "static",
   head: {
+    title: "記事一覧",
+    titleTemplate: "%s | log.",
+    htmlAttrs: { lang: "ja" },
+    meta: [
+      { charset: "utf-8" },
+      { name: "viewport", content: "width=device-width, initial-scale=1" },
+      { name: "color-scheme", content: "light dark" },
+      { name: "text-scale", content: "scale" },
+    ],
     link: [
       {
         rel: "stylesheet",
         // Make the opt-in available before external styles load, without another request.
-        href: `data:text/css,${encodeURIComponent("@view-transition { navigation: auto; }")}`,
+        href: `data:text/css,${encodeURIComponent("@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }")}`,
       },
     ],
   },

@@ -1,28 +1,46 @@
 <script setup lang="ts">
 import { Link } from "@void/vue";
+import { useId } from "vue";
+
+const avatarPath = import.meta.env.DEV ? "/public" : "";
+const searchId = useId();
 </script>
 
 <template>
-  <header class="flex flex-row p-20 gap-48 justify-between items-center">
-    <div class="relative flex shrink-0 justify-center items-center">
-      <h1>
-        <Link
-          href="/"
-          class="flex flex-row h-21 select-none before:absolute before:inset-0 before:content-[''] focus-visible:outline-none focus-visible:before:outline-2 focus-visible:before:-outline-offset-2"
-        >
-          <span class="text-7xl">log.</span>
-          <picture class="size-21 shrink-0">
-            <source srcset="/avatar.avif" type="image/avif" />
-            <img src="/avatar.jpg" alt="aomona" class="rounded-full size-full object-cover" />
-          </picture>
-        </Link>
-      </h1>
+  <header class="mx-auto flex w-full max-w-3xl items-center justify-between gap-4 py-2">
+    <div class="shrink-0">
+      <Link
+        href="/"
+        aria-label="log. ホーム"
+        class="inline-flex min-h-8 items-center gap-1.5 rounded-sm text-2xl leading-none tracking-tight select-none focus-visible:outline-2 focus-visible:outline-offset-4"
+      >
+        <span>log.</span>
+        <picture class="size-7 shrink-0">
+          <source :srcset="`${avatarPath}/avatar.avif`" type="image/avif" />
+          <img
+            :src="`${avatarPath}/avatar.jpg`"
+            alt=""
+            width="28"
+            height="28"
+            class="size-full rounded-full object-cover"
+          />
+        </picture>
+      </Link>
     </div>
-    <input
-      class="text-7xl min-w-0 max-w-xl field-sizing-content cursor-pointer caret-current rounded-full px-10 focus:cursor-auto"
-      type="text"
-      aria-label="Search"
-      placeholder="Search"
-    />
+    <div role="search" class="min-w-0">
+      <label :for="searchId" lang="en" class="sr-only">Search</label>
+      <input
+        :id="searchId"
+        name="q"
+        type="search"
+        lang="en"
+        enterkeyhint="search"
+        autocorrect="off"
+        autocapitalize="none"
+        spellcheck="false"
+        placeholder="Search"
+        class="min-h-8 w-36 min-w-0 rounded-full border border-zinc-500 bg-transparent px-3 py-1 text-base caret-current placeholder:text-zinc-600 focus-visible:outline-2 focus-visible:outline-offset-2 sm:w-52 sm:text-sm [@media(pointer:coarse)]:min-h-11 dark:border-zinc-500 dark:placeholder:text-zinc-400"
+      />
+    </div>
   </header>
 </template>

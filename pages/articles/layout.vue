@@ -1,7 +1,7 @@
 <template>
-  <div class="void-md w-full">
+  <article class="void-md w-full">
     <slot />
-  </div>
+  </article>
 </template>
 
 <style>
