@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "source": {
+    "name": "log-editor"
+  },
+  "resolved": {
+    "name": "log-editor",
+    "account_id": "1ee487160d1c8983651d4fafc7be51c5",
+    "compatibility_date": "2026-02-24",
+    "routes": [
+      {
+        "pattern": "editor.log.aomona.me",
+        "custom_domain": true
+      }
+    ]
+  },
+  "text": "// void:published-traffic:v1:eyJ3b3JrZXJzX2RldiI6ZmFsc2UsInByZXZpZXdfdXJscyI6ZmFsc2UsInJvdXRlcyI6W3sicGF0dGVybiI6ImVkaXRvci5sb2cuYW9tb25hLm1lIiwiY3VzdG9tX2RvbWFpbiI6dHJ1ZX1dfQ\n{\n  \"name\": \"log-editor\",\n  \"account_id\": \"1ee487160d1c8983651d4fafc7be51c5\",\n  \"compatibility_date\": \"2026-02-24\",\n  \"routes\": [\n    {\n      \"pattern\": \"editor.log.aomona.me\",\n      \"custom_domain\": true\n    }\n  ]\n}\n"
+}
