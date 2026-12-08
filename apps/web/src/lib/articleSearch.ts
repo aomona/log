@@ -83,9 +83,10 @@ export function isTagSelected(tag: string, query = searchQuery.value): boolean {
     .some((token) => Boolean(token) && isExactTagToken(token, normalizedTag));
 }
 
-export function syncSearchFromUrl(): void {
+export function syncSearchFromUrl(search?: unknown): void {
   if (typeof window === "undefined") return;
-  const q = new URLSearchParams(window.location.search).get("q") ?? "";
+  const queryString = typeof search === "string" ? search : window.location.search;
+  const q = new URLSearchParams(queryString).get("q") ?? "";
   searchQuery.value = q;
 }
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNavigation, useRouter } from "@void/vue";
 import { computed, onMounted, ref, watch } from "vue";
 import { articleTitleTransitionName } from "@/lib/articleTitleTransition";
 import {
@@ -8,19 +9,35 @@ import {
   type DummyArticleItem,
 } from "@/lib/dummyArticles";
 
-function readRequestedId(): number {
-  if (typeof window === "undefined") return 1;
-  const raw = new URLSearchParams(window.location.search).get("id");
+const router = useRouter();
+const navigation = useNavigation();
+
+function parseArticleId(search: string): number {
+  const raw = new URLSearchParams(search).get("id");
   const parsed = raw ? Number.parseInt(raw, 10) : 1;
   return Number.isInteger(parsed) && parsed > 0 ? parsed : 1;
 }
 
-const requestedId = ref(readRequestedId());
+const requestedId = computed(() => {
+  const navLocation = navigation.location;
+  if (navLocation && navLocation.pathname === DUMMY_ARTICLE_BASE_PATH) {
+    return parseArticleId(navLocation.search);
+  }
+  if (router.path === DUMMY_ARTICLE_BASE_PATH && router.url.search) {
+    return parseArticleId(router.url.search);
+  }
+  if (typeof window !== "undefined" && window.location.pathname === DUMMY_ARTICLE_BASE_PATH) {
+    return parseArticleId(window.location.search);
+  }
+  return 1;
+});
+
 const initialArticle =
   typeof window !== "undefined" ? (getCachedDummyArticle(requestedId.value) ?? null) : null;
 const article = ref<DummyArticleItem | null>(initialArticle);
 const loading = ref(!initialArticle);
 const errorText = ref<string | null>(null);
+let loadSeq = 0;
 
 const transitionHref = computed(() => `${DUMMY_ARTICLE_BASE_PATH}?id=${requestedId.value}`);
 
@@ -42,33 +59,44 @@ watch(
   { immediate: true },
 );
 
-async function loadDummyArticle() {
+async function loadDummyArticle(id = requestedId.value) {
   if (typeof window === "undefined") return;
-  const id = readRequestedId();
-  requestedId.value = id;
+  const seq = ++loadSeq;
 
   const cached = getCachedDummyArticle(id);
   if (cached) {
     article.value = cached;
     loading.value = false;
+    errorText.value = null;
     return;
   }
 
   loading.value = true;
   errorText.value = null;
   try {
-    article.value = await fetchDummyArticleById(id);
+    const loaded = await fetchDummyArticleById(id);
+    if (seq !== loadSeq) return;
+    article.value = loaded;
   } catch (error) {
+    if (seq !== loadSeq) return;
     errorText.value =
       error instanceof Error ? error.message : "ダミー記事の読み込みに失敗しました。";
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) {
+      loading.value = false;
+    }
   }
 }
 
+watch(requestedId, (id) => {
+  if (article.value?.id !== id) {
+    void loadDummyArticle(id);
+  }
+});
+
 onMounted(() => {
-  if (!article.value) {
-    void loadDummyArticle();
+  if (!article.value || article.value.id !== requestedId.value) {
+    void loadDummyArticle(requestedId.value);
   }
 });
 </script>

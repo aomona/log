@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import pages from "@void/md/pages";
-import { Link } from "@void/vue";
+import { Link, useNavigation, useRouter } from "@void/vue";
 import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from "vue";
 import ArticleCard from "@/components/ArticleCard.vue";
 import ArticleTimeline from "@/components/ArticleTimeline.vue";
@@ -95,6 +95,8 @@ const filteredArticles = computed(() =>
 const newestIndex = computed(() => Math.max(0, filteredArticles.value.length - 1));
 const initialCard = Math.max(0, Math.max(0, realArticles.length - 1) - rearCards);
 const scrollDistance = computed(() => newestIndex.value * scrollPerCard);
+const router = useRouter();
+const navigation = useNavigation();
 const cardHelpId = useId();
 const scrollport = ref<HTMLElement>();
 const stage = ref<HTMLElement>();
@@ -460,7 +462,15 @@ watch(active, async (index) => {
 onMounted(() => {
   reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   reducedMotion.addEventListener("change", onReducedMotionChange);
-  syncSearchFromUrl();
+  const targetSearch =
+    navigation.location?.pathname === "/"
+      ? navigation.location.search
+      : router.path === "/" && router.url.search
+        ? router.url.search
+        : window.location.pathname === "/"
+          ? window.location.search
+          : "";
+  syncSearchFromUrl(targetSearch);
   const maxIndex = newestIndex.value;
   const startCard = reducedMotion.matches
     ? maxIndex
@@ -491,7 +501,8 @@ onUnmounted(() => {
     </p>
     <div
       ref="scrollport"
-      class="scrollport min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain [container-type:size] [scrollbar-width:none]"
+      class="scrollport min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain [scrollbar-width:none]"
+      :class="{ '[container-type:size]': filteredArticles.length || exitingCards.length }"
       @scroll.passive="onScroll"
       @scrollend="onScrollEnd"
     >
@@ -534,15 +545,34 @@ onUnmounted(() => {
             class="empty-state absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 px-4 text-center"
           >
             <p class="text-sm text-zinc-600 dark:text-zinc-300">
-              「{{ searchQuery.trim() }}」に一致する記事はありません
+              {{
+                allArticles.length
+                  ? `「${searchQuery.trim()}」に一致する記事はありません`
+                  : "記事はまだありません"
+              }}
             </p>
-            <button
-              type="button"
-              class="min-h-9 cursor-pointer rounded-full border border-zinc-500 px-4 py-1 text-sm text-zinc-900 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700 forced-colors:border-[ButtonText] forced-colors:focus-visible:outline-[Highlight] dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-300"
-              @click="clearSearch"
-            >
-              絞り込みを解除
-            </button>
+            <div class="flex flex-wrap items-center justify-center gap-2">
+              <button
+                v-if="allArticles.length && searchQuery.trim()"
+                type="button"
+                class="min-h-9 cursor-pointer rounded-full border border-zinc-500 px-4 py-1 text-sm text-zinc-900 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700 forced-colors:border-[ButtonText] forced-colors:focus-visible:outline-[Highlight] dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-300"
+                @click="clearSearch"
+              >
+                絞り込みを解除
+              </button>
+              <button
+                v-if="canUseDummyArticles && !dummyVisible"
+                type="button"
+                :disabled="dummyLoading"
+                class="min-h-9 cursor-pointer rounded-full border border-zinc-500 px-4 py-1 text-sm text-zinc-900 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700 disabled:cursor-wait disabled:opacity-60 forced-colors:border-[ButtonText] forced-colors:focus-visible:outline-[Highlight] dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-300"
+                @click="toggleDummyArticles"
+              >
+                {{ dummyLoading ? "読み込み中…" : `ダミー記事を${DUMMY_ARTICLE_COUNT}件表示` }}
+              </button>
+            </div>
+            <p v-if="dummyError" role="alert" class="text-xs text-red-600 dark:text-red-400">
+              {{ dummyError }}
+            </p>
           </div>
           <ul
             role="list"
@@ -621,7 +651,10 @@ onUnmounted(() => {
           </ul>
         </div>
       </div>
-      <div v-else class="flex h-full flex-col items-center justify-center gap-3 px-4 text-center">
+      <div
+        v-else
+        class="flex min-h-full flex-col items-center justify-center gap-3 px-4 py-12 text-center"
+      >
         <p class="text-sm text-zinc-600 dark:text-zinc-300">
           {{
             allArticles.length
