@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@log/shared": "workspace:*",
-    "@lucide/vue": "^1.87.0",
+    "@lucide/vue": "^1.88.0",
     "@tailwindcss/vite": "^4.3.5",
     "@tiptap/extension-image": "^3.35.2",
     "@tiptap/extension-placeholder": "^3.35.2",
@@ -32,7 +32,7 @@
     "markdown-it": "^15.0.3",
     "tailwindcss": "^4.3.5",
     "turndown": "^7.2.5",
-    "vue": "^3.5.46",
+    "vue": "^3.5.47",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -43,6 +43,6 @@
     "vite": "npm:@voidzero-dev/vite-plus-core@1.5.0",
     "vite-plus": "1.5.0",
     "void": "1.13.1",
-    "vue-tsc": "^3.3.14"
+    "vue-tsc": "^3.4.0"
   }
 }
