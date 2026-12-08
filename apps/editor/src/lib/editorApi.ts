@@ -4,6 +4,7 @@ import type {
   CommitMessageResult,
   PullRequestInfo,
   SaveDraftResponse,
+  UploadedImageInfo,
 } from "@/types/editor";
 
 async function parseJsonResponse<T>(response: Response): Promise<T> {
@@ -65,6 +66,30 @@ export async function submitArticlePullRequest(
     body: JSON.stringify(payload),
   });
   return parseJsonResponse<{ pr: PullRequestInfo; created: boolean }>(response);
+}
+
+export async function uploadImageToR2(
+  file: File,
+  options: { slug?: string; alt?: string } = {},
+): Promise<UploadedImageInfo> {
+  const formData = new FormData();
+  formData.append("file", file);
+  if (options.slug) formData.append("slug", options.slug);
+  if (options.alt) formData.append("alt", options.alt);
+
+  const response = await fetch("/api/images/upload", {
+    method: "POST",
+    credentials: "same-origin",
+    body: formData,
+  });
+  return parseJsonResponse<UploadedImageInfo>(response);
+}
+
+export async function listUploadedImages(slug?: string): Promise<UploadedImageInfo[]> {
+  const query = slug ? `?slug=${encodeURIComponent(slug)}` : "";
+  const response = await fetch(`/api/images${query}`, { credentials: "same-origin" });
+  const data = await parseJsonResponse<{ images: UploadedImageInfo[] }>(response);
+  return data.images;
 }
 
 export async function logoutEditor(): Promise<void> {

@@ -17,14 +17,18 @@ import {
   Strikethrough,
   Table as TableIcon,
   Undo2,
+  Upload,
 } from "@lucide/vue";
 import type { Editor } from "@tiptap/vue-3";
 import { onMounted, onUnmounted, ref, useId } from "vue";
 import { attachLightDismissFallback } from "@/lib/dialogFallback";
+import { listUploadedImages, uploadImageToR2 } from "@/lib/editorApi";
+import type { UploadedImageInfo } from "@/types/editor";
 
 const props = defineProps<{
   editor: Editor | undefined;
   controlsId: string;
+  slug: string;
 }>();
 
 const emit = defineEmits<{
@@ -37,6 +41,11 @@ const linkDialogTitleId = useId();
 const linkUrlInput = ref("");
 const linkKind = ref<"link" | "image">("link");
 const linkAltInput = ref("");
+const fileInputRef = ref<HTMLInputElement>();
+const uploadingImage = ref(false);
+const uploadError = ref<string | null>(null);
+const recentImages = ref<UploadedImageInfo[]>([]);
+const loadingImages = ref(false);
 
 let cleanupFallback: (() => void) | null = null;
 let cleanupDialogDismiss: (() => void) | null = null;
@@ -106,20 +115,72 @@ function runToggle(action: () => void) {
   action();
 }
 
+async function loadRecentImages() {
+  loadingImages.value = true;
+  try {
+    recentImages.value = await listUploadedImages(props.slug || undefined);
+  } catch {
+    recentImages.value = [];
+  } finally {
+    loadingImages.value = false;
+  }
+}
+
 function openMediaDialog(kind: "link" | "image") {
   if (!props.editor) return;
   linkKind.value = kind;
   linkAltInput.value = "";
+  uploadError.value = null;
   if (kind === "link") {
     linkUrlInput.value = (props.editor.getAttributes("link").href as string | undefined) ?? "";
   } else {
     linkUrlInput.value = "";
+    void loadRecentImages();
   }
   linkDialogRef.value?.showModal();
 }
 
 function closeMediaDialog() {
   linkDialogRef.value?.close();
+}
+
+async function handleImageFileSelected(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file || !props.editor) return;
+
+  uploadingImage.value = true;
+  uploadError.value = null;
+  try {
+    const uploaded = await uploadImageToR2(file, {
+      slug: props.slug || undefined,
+      alt: linkAltInput.value.trim() || undefined,
+    });
+    props.editor
+      .chain()
+      .focus()
+      .setImage({ src: uploaded.url, alt: uploaded.alt || undefined })
+      .run();
+    emit("announce", "画像をR2へアップロードして挿入しました");
+    closeMediaDialog();
+  } catch (error) {
+    uploadError.value =
+      error instanceof Error ? error.message : "画像のアップロードに失敗しました。";
+  } finally {
+    uploadingImage.value = false;
+  }
+}
+
+function insertUploadedImage(image: UploadedImageInfo) {
+  if (!props.editor) return;
+  props.editor
+    .chain()
+    .focus()
+    .setImage({ src: image.url, alt: image.alt || linkAltInput.value.trim() || undefined })
+    .run();
+  emit("announce", "画像を挿入しました");
+  closeMediaDialog();
 }
 
 function submitMediaDialog() {
@@ -374,20 +435,80 @@ function runRedo() {
     ref="linkDialogRef"
     :aria-labelledby="linkDialogTitleId"
     closedby="any"
-    class="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-xl border border-black/45 bg-white p-5 text-zinc-950 [corner-shape:superellipse(2)] dark:border-white/42 dark:bg-zinc-950 dark:text-zinc-100"
+    class="m-auto w-[min(32rem,calc(100vw-2rem))] rounded-xl border border-black/45 bg-white p-5 text-zinc-950 [corner-shape:superellipse(2)] dark:border-white/42 dark:bg-zinc-950 dark:text-zinc-100"
   >
     <h1 :id="linkDialogTitleId" class="mb-3 text-lg font-medium">
-      {{ linkKind === "link" ? "リンクを設定" : "画像を挿入" }}
+      {{ linkKind === "link" ? "リンクを設定" : "画像をアップロード / 挿入" }}
     </h1>
+
+    <div v-if="linkKind === 'image'" class="mb-4 flex flex-col gap-3">
+      <input
+        ref="fileInputRef"
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/avif,image/gif"
+        class="sr-only"
+        @change="handleImageFileSelected"
+      />
+      <button
+        type="button"
+        :disabled="uploadingImage"
+        class="flex min-h-20 w-full cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-zinc-400 bg-zinc-50/70 px-4 py-4 text-xs text-zinc-700 hover:border-zinc-700 hover:bg-zinc-100/80 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900/50 dark:text-zinc-300 dark:hover:border-zinc-400 dark:hover:bg-zinc-900"
+        @click="fileInputRef?.click()"
+      >
+        <Upload class="size-4" aria-hidden="true" />
+        <span class="font-medium">
+          {{ uploadingImage ? "R2 へアップロード中…" : "画像ファイルを選んで R2 へアップロード" }}
+        </span>
+        <span class="text-[0.7rem] text-zinc-500 dark:text-zinc-400">
+          PNG / JPEG / WebP / AVIF / GIF（10MBまで）—
+          本文への貼り付け・ドラッグ&amp;ドロップにも対応
+        </span>
+      </button>
+
+      <p v-if="uploadError" role="alert" class="text-xs text-red-600 dark:text-red-400">
+        {{ uploadError }}
+      </p>
+
+      <div v-if="recentImages.length" class="flex flex-col gap-1.5">
+        <p class="text-[0.7rem] font-medium text-zinc-500 dark:text-zinc-400">
+          この記事でアップロード済みの画像（クリックで挿入）
+        </p>
+        <div class="grid max-h-36 grid-cols-4 gap-2 overflow-y-auto p-0.5">
+          <button
+            v-for="img in recentImages"
+            :key="img.key"
+            type="button"
+            :title="img.alt || img.key"
+            class="group relative aspect-square cursor-pointer overflow-hidden rounded-lg border border-zinc-300 bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-zinc-700 dark:bg-zinc-900"
+            @click="insertUploadedImage(img)"
+          >
+            <img
+              :src="img.url"
+              :alt="img.alt"
+              loading="lazy"
+              class="size-full object-cover transition-transform group-hover:scale-105"
+            />
+          </button>
+        </div>
+      </div>
+      <p v-else-if="loadingImages" class="text-[0.7rem] text-zinc-500 dark:text-zinc-400">
+        アップロード済み画像を確認中…
+      </p>
+
+      <div class="border-t border-zinc-200 pt-2 dark:border-zinc-800">
+        <p class="text-[0.7rem] text-zinc-500 dark:text-zinc-400">または画像 URL を直接指定</p>
+      </div>
+    </div>
+
     <form class="flex flex-col gap-3" @submit.prevent="submitMediaDialog">
       <label class="flex flex-col gap-1 text-xs text-zinc-600 dark:text-zinc-300">
         <span>URL</span>
         <input
           v-model="linkUrlInput"
           type="url"
-          autofocus
+          :autofocus="linkKind === 'link'"
           :placeholder="
-            linkKind === 'link' ? 'https://example.com' : '/avatar.jpg または https://...'
+            linkKind === 'link' ? 'https://example.com' : 'https://editor.log.aomona.me/images/...'
           "
           class="min-h-10 rounded-lg border border-zinc-400 bg-transparent px-3 text-sm text-zinc-950 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-zinc-600 dark:text-zinc-100"
         />
@@ -400,7 +521,7 @@ function runRedo() {
         <input
           v-model="linkAltInput"
           type="text"
-          placeholder="画像の説明"
+          placeholder="画像の説明（アップロード時のaltにも使用）"
           class="min-h-10 rounded-lg border border-zinc-400 bg-transparent px-3 text-sm text-zinc-950 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-zinc-600 dark:text-zinc-100"
         />
       </label>

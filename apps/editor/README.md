@@ -9,6 +9,7 @@
 - **AI コミットメッセージ自動生成**: OpenAI（互換 API 含む）/ Anthropic / Gemini に対応し、差分に応じた Conventional Commits 形式のコミットメッセージを自動生成します。
 - **Pull Request 作成・更新**: `article/<slug> -> main` の Draft PR / Ready PR をエディターから直接作成・更新できます。
 - **ハイブリッド編集 + CSS 同期**: ブログ本番と同じ `.void-md` CSS を直接当てた WYSIWYG 編集と、生 Markdown 編集を切り替えられます。編集内容はブラウザの `localStorage` に即時自動保存され、「下書き保存」ボタン（または `Cmd/Ctrl + S`）で GitHub にコミットされます。
+- **Cloudflare R2 画像アップロード**: ツールバー・ファイル選択・クリップボード貼り付け（`Cmd/Ctrl + V`）・ドラッグ＆ドロップで画像を Cloudflare R2（`void/storage`）にアップロードし、Markdown 画像として即座に挿入できます（既定配信 URL: `https://editor.log.aomona.me/images/...`、任意の `R2_PUBLIC_URL` にも対応）。
 
 ## セットアップ
 

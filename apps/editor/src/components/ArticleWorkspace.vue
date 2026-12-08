@@ -785,6 +785,7 @@ onUnmounted(() => {
           v-else
           v-model:title="frontmatter.title"
           v-model:body-markdown="bodyMarkdown"
+          :slug="activeSlug || ''"
           :mode="editorMode"
         />
 
