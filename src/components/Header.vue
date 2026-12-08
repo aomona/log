@@ -39,7 +39,7 @@ const searchId = useId();
         autocapitalize="none"
         spellcheck="false"
         placeholder="Search"
-        class="min-h-8 w-36 min-w-0 rounded-full border border-zinc-500 bg-transparent px-3 py-1 text-base caret-current placeholder:text-zinc-600 focus-visible:outline-2 focus-visible:outline-offset-2 sm:w-52 sm:text-sm [@media(pointer:coarse)]:min-h-11 dark:border-zinc-500 dark:placeholder:text-zinc-400"
+        class="min-h-8 w-36 min-w-0 rounded-full border border-zinc-500 bg-transparent px-3 py-1 text-base caret-current placeholder:text-zinc-600 focus-visible:outline-2 focus-visible:outline-offset-2 sm:w-52 sm:text-sm [@media(pointer:coarse)]:min-h-11 [&::-webkit-search-cancel-button]:ms-1.5 dark:border-zinc-500 dark:placeholder:text-zinc-400"
       />
     </div>
   </header>
