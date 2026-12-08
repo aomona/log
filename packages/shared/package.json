@@ -1,0 +1,15 @@
+{
+  "name": "@log/shared",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./styles/article-content.css": "./src/styles/article-content.css",
+    "./styles/site-theme.css": "./src/styles/site-theme.css",
+    "./types/frontmatter": "./src/types/frontmatter.ts",
+    "./lib/calculateMinutesToRead": "./src/lib/calculateMinutesToRead.ts"
+  },
+  "dependencies": {
+    "@void/md": "1.13.1"
+  }
+}

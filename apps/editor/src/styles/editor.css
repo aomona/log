@@ -1,0 +1,90 @@
+/* Synced directly with log.'s published article styles */
+@import "@log/shared/styles/article-content.css";
+
+/* Editor-only surface refinements — never overrides .void-md typography tokens */
+.editor-surface .ProseMirror {
+  outline: none;
+  min-height: 22rem;
+}
+
+.editor-surface .ProseMirror > :first-child {
+  margin-top: 0;
+}
+
+.editor-surface .ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  color: var(--vmd-text-muted);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
+.editor-surface .ProseMirror ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0;
+}
+
+.editor-surface .ProseMirror ul[data-type="taskList"] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.editor-surface .ProseMirror ul[data-type="taskList"] li > label {
+  flex: 0 0 auto;
+  margin-top: 0.25rem;
+  user-select: none;
+}
+
+.editor-surface .ProseMirror ul[data-type="taskList"] li > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.editor-surface .ProseMirror ul[data-type="taskList"] li > div > p {
+  margin-bottom: 0.25rem;
+}
+
+.editor-surface .ProseMirror pre {
+  background: var(--vmd-bg-soft);
+  border: 1px solid var(--vmd-border);
+  border-radius: 0.5rem;
+  padding: 0.875rem 1rem;
+  overflow-x: auto;
+  font-family: var(--vmd-font-mono);
+  font-size: 0.875rem;
+  line-height: 1.65;
+}
+
+.editor-surface .ProseMirror pre code {
+  background: transparent;
+  padding: 0;
+  border: 0;
+  font-size: inherit;
+  color: inherit;
+}
+
+.editor-surface .ProseMirror table .selectedCell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--vmd-link) 14%, transparent);
+  pointer-events: none;
+}
+
+.editor-surface .ProseMirror table td,
+.editor-surface .ProseMirror table th {
+  position: relative;
+  min-width: 4.5rem;
+}
+
+/* Native <dialog> scroll containment (Modern Web Guidance) */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.45);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}

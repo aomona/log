@@ -1,44 +1,32 @@
 {
-  "name": "log",
+  "name": "log-monorepo",
   "version": "1.0.0",
   "private": true,
-  "description": "",
-  "keywords": [],
-  "license": "ISC",
-  "author": "",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "type": "module",
-  "main": "index.js",
   "scripts": {
-    "test": "vp test run",
-    "dev": "vp dev",
-    "dev:fixtures": "node scripts/dev-fixtures.mjs",
+    "dev": "bun run --cwd apps/web dev",
+    "dev:fixtures": "bun run --cwd apps/web dev:fixtures",
+    "dev:editor": "bun run --cwd apps/editor dev",
     "check": "vp check --deny-warnings",
-    "typecheck": "vue-tsc --noEmit",
-    "build": "vp build",
-    "preview": "vp preview",
-    "postinstall": "void prepare",
-    "prepare": "vp config --no-agent",
-    "test:markdown": "node --test tests/markdown-source.mjs"
-  },
-  "dependencies": {
-    "@lucide/vue": "^1.87.0",
-    "@tailwindcss/vite": "^4.3.5",
-    "@void/md": "^1.8.0",
-    "hono": "^4.13.23",
-    "tailwindcss": "^4.3.5",
-    "vue": "^3.5.46",
-    "zod": "^4.6.7"
+    "typecheck": "bun run --cwd apps/web typecheck && bun run --cwd apps/editor typecheck",
+    "test": "bun run --cwd apps/web test && bun run --cwd apps/web test:markdown && bun run --cwd apps/editor test",
+    "build": "bun run --cwd apps/web build && bun run --cwd apps/editor build",
+    "postinstall": "bun run --cwd apps/web prepare:void && bun run --cwd apps/editor prepare:void",
+    "prepare": "vp config --no-agent"
   },
   "devDependencies": {
-    "@void/vue": "1.8.0",
     "typescript": "^6.0.3",
-    "vite": "npm:@voidzero-dev/vite-plus-core@^1.5.0",
-    "vite-plus": "^1.5.0",
-    "void": "1.8.0",
+    "vite": "npm:@voidzero-dev/vite-plus-core@1.5.0",
+    "vite-plus": "1.5.0",
+    "void": "1.13.1",
     "vue-tsc": "^3.3.14"
   },
   "overrides": {
-    "vite@*": "npm:@voidzero-dev/vite-plus-core@^1.5.0"
+    "vite@*": "npm:@voidzero-dev/vite-plus-core@1.5.0"
   },
   "packageManager": "bun@1.4.4",
   "trustedDependencies": [

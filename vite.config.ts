@@ -1,74 +1,80 @@
-import { defineConfig, lazyPlugins } from "vite-plus";
-import { voidPlugin } from "void";
-import { voidMarkdown } from "@void/md/plugin";
-import { voidVue } from "@void/vue/plugin";
-import tailwindcss from "@tailwindcss/vite";
-import path from "path";
-import { articleTitleTransitions } from "./build/article-title-transitions";
+import { defineConfig } from "vite-plus";
 
-// Fingerprint repository files; generated directory listings vary between CI runs.
-const taskCacheInput = [
-  "**/*",
-  "!node_modules/**",
+const ignoreGenerated = [
+  "!**/node_modules/**",
   "!.git",
   "!.git/**",
-  "!.void",
-  "!.void/**",
-  "!.void-wrangler.jsonc",
-  "!.wrangler",
-  "!.wrangler/**",
-  "!.cloudflare",
-  "!.cloudflare/**",
+  "!**/.void",
+  "!**/.void/**",
+  "!**/.void-wrangler.jsonc",
+  "!**/.wrangler",
+  "!**/.wrangler/**",
+  "!**/.cloudflare",
+  "!**/.cloudflare/**",
   "!.agents",
   "!.agents/**",
-  "!editor",
-  "!editor/**",
-  "!dist",
-  "!dist/**",
+  "!**/dist",
+  "!**/dist/**",
+];
+
+const workspaceCacheInput = ["**/*", ...ignoreGenerated];
+
+const webCacheInput = [
+  "package.json",
+  "bun.lock",
+  "packages/shared/**/*",
+  "apps/web/**/*",
+  ...ignoreGenerated,
+];
+
+const editorCacheInput = [
+  "package.json",
+  "bun.lock",
+  "packages/shared/**/*",
+  "apps/editor/**/*",
+  ...ignoreGenerated,
 ];
 
 export default defineConfig({
-  plugins: lazyPlugins(() => [
-    voidPlugin(),
-    voidMarkdown(),
-    articleTitleTransitions(),
-    voidVue(),
-    tailwindcss(),
-  ]),
-  resolve: {
-    alias: {
-      "@": path.resolve(__dirname, "./src"),
-    },
-  },
   fmt: {
     htmlWhitespaceSensitivity: "ignore",
-  },
-  test: {
-    exclude: ["**/node_modules/**", "**/.git/**", "editor/**"],
   },
   run: {
     tasks: {
       "ci-check": {
         command: "vp check --deny-warnings",
-        cache: { input: taskCacheInput, output: [] },
+        cache: { input: workspaceCacheInput, output: [] },
       },
-      "ci-typecheck": {
-        command: "vue-tsc --noEmit",
-        cache: { input: taskCacheInput, output: [] },
+      "ci-web-typecheck": {
+        command: "bun run --cwd apps/web typecheck",
+        cache: { input: webCacheInput, output: [] },
       },
-      "ci-test": {
-        command: "vp test run",
-        cache: {
-          input: taskCacheInput,
-          output: [],
-        },
+      "ci-web-test": {
+        command: "bun run --cwd apps/web test && bun run --cwd apps/web test:markdown",
+        cache: { input: webCacheInput, output: [] },
       },
-      "ci-build": {
-        command: "vp build",
+      "ci-web-build": {
+        command: "bun run --cwd apps/web build",
         cache: {
           env: ["VOID_CLOUDFLARE_DEPLOY_BUILD"],
-          input: taskCacheInput,
-          output: ["dist/**", ".cloudflare/output/**"],
+          input: webCacheInput,
+          output: ["apps/web/dist/**", "apps/web/.cloudflare/output/**"],
+        },
+      },
+      "ci-editor-typecheck": {
+        command: "bun run --cwd apps/editor typecheck",
+        cache: { input: editorCacheInput, output: [] },
+      },
+      "ci-editor-test": {
+        command: "bun run --cwd apps/editor test",
+        cache: { input: editorCacheInput, output: [] },
+      },
+      "ci-editor-build": {
+        command: "bun run --cwd apps/editor build",
+        cache: {
+          env: ["VOID_CLOUDFLARE_DEPLOY_BUILD"],
+          input: editorCacheInput,
+          output: ["apps/editor/dist/**", "apps/editor/.cloudflare/output/**"],
         },
       },
     },
