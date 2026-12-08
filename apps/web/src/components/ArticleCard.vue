@@ -14,14 +14,17 @@ const props = withDefaults(
     tags?: [string?, string?];
     describedBy?: string;
     interactiveTags?: boolean;
+    isDummy?: boolean;
   }>(),
   {
     interactiveTags: true,
+    isDummy: false,
   },
 );
 
 const emit = defineEmits<{
   selectTag: [tag: string];
+  openDummy: [];
 }>();
 </script>
 
@@ -38,7 +41,19 @@ const emit = defineEmits<{
   >
     <header class="col-span-full row-start-1 flex min-w-0 items-center justify-between gap-3">
       <h2 class="min-w-0 flex-1 text-xl leading-snug font-medium sm:text-[1.375rem]">
+        <button
+          v-if="props.isDummy"
+          type="button"
+          :aria-describedby="props.describedBy"
+          class="inline-block max-w-full cursor-pointer text-left align-top before:absolute before:inset-0 before:z-0 before:content-[''] focus-visible:outline-none focus-visible:before:rounded-[inherit] focus-visible:before:outline-2 focus-visible:before:-outline-offset-2 focus-visible:before:outline-sky-700 forced-colors:focus-visible:before:outline-[Highlight] dark:focus-visible:before:outline-sky-300"
+          @click="emit('openDummy')"
+        >
+          <span class="block max-w-full truncate">
+            {{ props.title }}
+          </span>
+        </button>
         <Link
+          v-else
           :href="props.href"
           prefetch
           :aria-describedby="props.describedBy"

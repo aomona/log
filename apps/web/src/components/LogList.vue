@@ -13,16 +13,32 @@ import {
   syncSearchFromUrl,
   toggleTagFilter,
 } from "@/lib/articleSearch";
+import {
+  DUMMY_ARTICLE_COUNT,
+  DUMMY_ARTICLE_THRESHOLD,
+  fetchDummyArticles,
+  type DummyArticleItem,
+} from "@/lib/dummyArticles";
 import { calculateMinutesToRead } from "@log/shared/lib/calculateMinutesToRead";
 import { getMarkdownSource } from "@/lib/markdown";
 
+interface ArticleItem {
+  title: string;
+  minutesToRead: number;
+  date: string;
+  location: string;
+  tags?: [string?, string?];
+  href: string;
+  body?: string;
+  isDummy?: boolean;
+}
+
 const searchIndexByHref = new Map<string, SearchIndexEntry>();
-const zIndexByHref = new Map<string, number>();
-const allArticles = [...pages]
+const realArticles: ArticleItem[] = [...pages]
   .sort((a, b) => new Date(a.frontmatter.date).getTime() - new Date(b.frontmatter.date).getTime())
-  .map((page, index, list) => {
+  .map((page) => {
     const source = getMarkdownSource(page.path);
-    const article = {
+    const article: ArticleItem = {
       title: page.title,
       minutesToRead: calculateMinutesToRead(source),
       date: new Date(page.frontmatter.date).toISOString().slice(0, 10),
@@ -31,11 +47,33 @@ const allArticles = [...pages]
       href: page.path.replace(/\.md$/, ""),
     };
     searchIndexByHref.set(article.href, buildSearchIndex(article, source));
-    zIndexByHref.set(article.href, list.length - index);
     return article;
   });
 
-type ArticleItem = (typeof allArticles)[number];
+const canUseDummyArticles = realArticles.length < DUMMY_ARTICLE_THRESHOLD;
+const dummyArticles = ref<DummyArticleItem[]>([]);
+const dummyVisible = ref(false);
+const dummyLoading = ref(false);
+const dummyError = ref<string | null>(null);
+const previewArticle = ref<DummyArticleItem | null>(null);
+const previewDialogRef = ref<HTMLDialogElement>();
+const previewTitleId = useId();
+
+const allArticles = computed<ArticleItem[]>(() => {
+  if (!dummyVisible.value || !dummyArticles.value.length) return realArticles;
+  return [...realArticles, ...dummyArticles.value].sort(
+    (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime(),
+  );
+});
+
+const zIndexByHref = computed(() => {
+  const map = new Map<string, number>();
+  const list = allArticles.value;
+  list.forEach((article, index) => {
+    map.set(article.href, list.length - index);
+  });
+  return map;
+});
 
 interface ExitingCard {
   id: number;
@@ -54,13 +92,13 @@ interface ExitingCard {
 const scrollPerCard = 290;
 const rearCards = 3;
 const filteredArticles = computed(() =>
-  allArticles.filter((article) => {
+  allArticles.value.filter((article) => {
     const entry = searchIndexByHref.get(article.href);
     return entry ? matchesArticle(entry, searchQuery.value) : true;
   }),
 );
 const newestIndex = computed(() => Math.max(0, filteredArticles.value.length - 1));
-const initialCard = Math.max(0, Math.max(0, allArticles.length - 1) - rearCards);
+const initialCard = Math.max(0, Math.max(0, realArticles.length - 1) - rearCards);
 const scrollDistance = computed(() => newestIndex.value * scrollPerCard);
 const cardHelpId = useId();
 const scrollport = ref<HTMLElement>();
@@ -216,7 +254,7 @@ function scrollToCard(index: number, instant = false) {
 
 function selectCard(index: number, instant = false) {
   pendingCardFocus = index;
-  const activeLink = stage.value?.querySelector("[data-active-card] a");
+  const activeLink = stage.value?.querySelector("[data-active-card] h2 :is(a, button)");
   if (document.activeElement !== activeLink || Math.abs(index - active.value) > 1) {
     stage.value?.focus({ preventScroll: true });
   }
@@ -263,6 +301,67 @@ function clearSearch() {
   setSearchQuery("");
 }
 
+async function toggleDummyArticles() {
+  if (!canUseDummyArticles || dummyLoading.value) return;
+  dummyError.value = null;
+
+  if (dummyVisible.value) {
+    dummyVisible.value = false;
+    closeDummyPreview();
+    liveAnnouncement.value = "ダミー記事を非表示にしました";
+    return;
+  }
+
+  if (dummyArticles.value.length > 0) {
+    dummyVisible.value = true;
+    liveAnnouncement.value = `ダミー記事を${dummyArticles.value.length}件表示しました`;
+    return;
+  }
+
+  dummyLoading.value = true;
+  try {
+    const fetched = await fetchDummyArticles();
+    for (const item of fetched) {
+      searchIndexByHref.set(item.href, buildSearchIndex(item, item.body));
+    }
+    dummyArticles.value = fetched;
+    dummyVisible.value = true;
+    liveAnnouncement.value = `ダミー記事を${fetched.length}件読み込みました`;
+  } catch (error) {
+    dummyError.value =
+      error instanceof Error ? error.message : "ダミー記事の読み込みに失敗しました。";
+    liveAnnouncement.value = dummyError.value;
+  } finally {
+    dummyLoading.value = false;
+  }
+}
+
+function openDummyPreview(article: ArticleItem) {
+  if (!article.isDummy) return;
+  previewArticle.value = article as DummyArticleItem;
+  nextTick(() => {
+    previewDialogRef.value?.showModal();
+  });
+}
+
+function closeDummyPreview() {
+  previewDialogRef.value?.close();
+}
+
+function onPreviewDialogClick(event: MouseEvent) {
+  const dialog = previewDialogRef.value;
+  if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;
+  const rect = dialog.getBoundingClientRect();
+  const inside =
+    event.clientX >= rect.left &&
+    event.clientX <= rect.right &&
+    event.clientY >= rect.top &&
+    event.clientY <= rect.bottom;
+  if (!inside) {
+    dialog.close();
+  }
+}
+
 function syncScrollPosition(nextIndex: number) {
   suppressScroll = true;
   nextTick(() => {
@@ -300,7 +399,7 @@ watch(filteredArticles, (nextList, prevList) => {
         rear: prevRear,
         leaving: i < prevProgress,
         opacity: cardOpacity(i, prevProgress),
-        zIndex: zIndexByHref.get(article.href) ?? 0,
+        zIndex: zIndexByHref.value.get(article.href) ?? 0,
         delay: Math.max(0, Math.round(offset)) * 28,
       });
     }
@@ -361,7 +460,7 @@ watch(filteredArticles, (nextList, prevList) => {
   const trimmed = searchQuery.value.trim();
   announceTimer = window.setTimeout(() => {
     if (!trimmed) {
-      liveAnnouncement.value = `絞り込みを解除しました: 全${allArticles.length}件の記事`;
+      liveAnnouncement.value = `全${allArticles.value.length}件の記事を表示しています`;
     } else if (nextList.length === 0) {
       liveAnnouncement.value = `「${trimmed}」に一致する記事はありません`;
     } else {
@@ -374,7 +473,7 @@ watch(active, async (index) => {
   const group = stage.value;
   if (!group) return;
   const focused = document.activeElement;
-  const focusedCard = group.querySelector("[data-active-card] a");
+  const focusedCard = group.querySelector("[data-active-card] h2 :is(a, button)");
   if (
     !((focused === group && pendingCardFocus === index) || (focusedCard && focused === focusedCard))
   ) {
@@ -386,7 +485,9 @@ watch(active, async (index) => {
     index === active.value &&
     (document.activeElement === focused || document.activeElement === document.body)
   ) {
-    group.querySelector<HTMLElement>("[data-active-card] a")?.focus({ preventScroll: true });
+    group
+      .querySelector<HTMLElement>("[data-active-card] h2 :is(a, button)")
+      ?.focus({ preventScroll: true });
   }
 });
 
@@ -532,10 +633,19 @@ onUnmounted(() => {
                   v-bind="article"
                   :described-by="index === active ? cardHelpId : undefined"
                   @select-tag="onSelectTag"
+                  @open-dummy="openDummyPreview(article)"
                 />
               </div>
+              <button
+                v-if="article.isDummy && index > active && index <= active + rearCards"
+                type="button"
+                tabindex="-1"
+                class="absolute inset-0 cursor-pointer rounded-[inherit] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-700 forced-colors:focus-visible:outline-[Highlight] dark:focus-visible:outline-sky-300"
+                :aria-label="article.title"
+                @click="openDummyPreview(article)"
+              ></button>
               <Link
-                v-if="index > active && index <= active + rearCards"
+                v-else-if="index > active && index <= active + rearCards"
                 :href="article.href"
                 prefetch="hover"
                 tabindex="-1"
@@ -562,15 +672,56 @@ onUnmounted(() => {
               : "記事はまだありません"
           }}
         </p>
-        <button
-          v-if="allArticles.length && searchQuery.trim()"
-          type="button"
-          class="min-h-9 cursor-pointer rounded-full border border-zinc-500 px-4 py-1 text-sm text-zinc-900 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700 forced-colors:border-[ButtonText] forced-colors:focus-visible:outline-[Highlight] dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-300"
-          @click="clearSearch"
-        >
-          絞り込みを解除
-        </button>
+        <div class="flex flex-wrap items-center justify-center gap-2">
+          <button
+            v-if="allArticles.length && searchQuery.trim()"
+            type="button"
+            class="min-h-9 cursor-pointer rounded-full border border-zinc-500 px-4 py-1 text-sm text-zinc-900 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700 forced-colors:border-[ButtonText] forced-colors:focus-visible:outline-[Highlight] dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-300"
+            @click="clearSearch"
+          >
+            絞り込みを解除
+          </button>
+          <button
+            v-if="canUseDummyArticles && !dummyVisible"
+            type="button"
+            :disabled="dummyLoading"
+            class="min-h-9 cursor-pointer rounded-full border border-zinc-500 px-4 py-1 text-sm text-zinc-900 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700 disabled:cursor-wait disabled:opacity-60 forced-colors:border-[ButtonText] forced-colors:focus-visible:outline-[Highlight] dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-300"
+            @click="toggleDummyArticles"
+          >
+            {{ dummyLoading ? "読み込み中…" : `ダミー記事を${DUMMY_ARTICLE_COUNT}件表示` }}
+          </button>
+        </div>
+        <p v-if="dummyError" role="alert" class="text-xs text-red-600 dark:text-red-400">
+          {{ dummyError }}
+        </p>
       </div>
+    </div>
+    <div
+      v-if="canUseDummyArticles && (filteredArticles.length || dummyVisible)"
+      class="pointer-events-none absolute right-0 bottom-2 left-0 z-20 flex flex-col items-center gap-1.5 sm:items-start sm:pl-2"
+    >
+      <p
+        v-if="dummyError"
+        role="alert"
+        class="pointer-events-auto rounded-full border border-red-400/50 bg-white/95 px-3 py-1 text-xs text-red-700 backdrop-blur-sm dark:border-red-500/40 dark:bg-zinc-950/95 dark:text-red-300"
+      >
+        {{ dummyError }}
+      </p>
+      <button
+        type="button"
+        :disabled="dummyLoading"
+        :aria-pressed="dummyVisible ? 'true' : 'false'"
+        class="pointer-events-auto min-h-8 cursor-pointer rounded-full border border-zinc-400/80 bg-white/90 px-3.5 py-1 text-xs text-zinc-700 backdrop-blur-sm transition-colors hover:border-zinc-700 hover:text-zinc-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700 disabled:cursor-wait disabled:opacity-60 [@media(pointer:coarse)]:min-h-11 forced-colors:border-[ButtonText] forced-colors:focus-visible:outline-[Highlight] dark:border-zinc-700 dark:bg-zinc-950/90 dark:text-zinc-300 dark:hover:border-zinc-400 dark:hover:text-zinc-50 dark:focus-visible:outline-sky-300"
+        @click="toggleDummyArticles"
+      >
+        {{
+          dummyLoading
+            ? "ダミー記事を読み込み中…"
+            : dummyVisible
+              ? "ダミー記事を隠す"
+              : `ダミー記事を${DUMMY_ARTICLE_COUNT}件表示`
+        }}
+      </button>
     </div>
     <ArticleTimeline
       v-if="filteredArticles.length || exitingCards.length"
@@ -580,6 +731,55 @@ onUnmounted(() => {
       @select="scrollToCard"
       @wheel="onTimelineWheel"
     />
+    <dialog
+      ref="previewDialogRef"
+      :aria-labelledby="previewTitleId"
+      closedby="any"
+      class="dummy-preview-dialog m-auto w-[min(38rem,calc(100vw-2rem))] rounded-xl border border-black/45 bg-white p-6 text-zinc-950 [corner-shape:superellipse(2)] dark:border-white/42 dark:bg-zinc-950 dark:text-zinc-100"
+      @click="onPreviewDialogClick"
+    >
+      <template v-if="previewArticle">
+        <div
+          class="mb-3 flex items-center justify-between gap-2 text-xs text-zinc-500 dark:text-zinc-400"
+        >
+          <span class="tabular-nums">
+            {{ previewArticle.date }} · {{ previewArticle.minutesToRead }} min to read
+          </span>
+          <span
+            class="rounded-full border border-zinc-300 px-2 py-0.5 text-[0.7rem] dark:border-zinc-700"
+          >
+            Dummy API Preview
+          </span>
+        </div>
+        <h2 :id="previewTitleId" class="text-xl leading-snug font-medium">
+          {{ previewArticle.title }}
+        </h2>
+        <p class="mt-4 text-sm leading-7 whitespace-pre-line text-zinc-700 dark:text-zinc-300">
+          {{ previewArticle.body }}
+        </p>
+        <div
+          v-if="previewArticle.tags.some(Boolean)"
+          class="mt-4 flex flex-wrap gap-1.5 text-xs text-zinc-600 dark:text-zinc-400"
+        >
+          <span
+            v-for="tag in previewArticle.tags.filter(Boolean)"
+            :key="tag"
+            class="rounded-full border border-zinc-300 px-2.5 py-0.5 dark:border-zinc-700"
+          >
+            #{{ tag }}
+          </span>
+        </div>
+        <div class="mt-6 flex justify-end">
+          <button
+            type="button"
+            class="min-h-9 cursor-pointer rounded-full border border-zinc-500 px-4 py-1 text-sm text-zinc-900 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700 dark:text-zinc-100 dark:hover:bg-zinc-800 dark:focus-visible:outline-sky-300"
+            @click="closeDummyPreview"
+          >
+            閉じる
+          </button>
+        </div>
+      </template>
+    </dialog>
   </section>
 </template>
 
@@ -713,5 +913,15 @@ onUnmounted(() => {
     top: calc(50% - var(--sheet-height) / 2);
     translate: -50% 0;
   }
+}
+
+.dummy-preview-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.dummy-preview-dialog::backdrop {
+  background: rgb(0 0 0 / 0.45);
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
 </style>
