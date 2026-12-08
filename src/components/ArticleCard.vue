@@ -1,16 +1,27 @@
 <script setup lang="ts">
 import { Link } from "@void/vue";
+import { isTagSelected } from "@/lib/articleSearch";
 import { articleTitleTransitionName } from "@/lib/articleTitleTransition";
 import Tag from "./Tag.vue";
 
-const props = defineProps<{
-  title: string;
-  minutesToRead: number;
-  date: string;
-  location: string;
-  href: string;
-  tags?: [string?, string?];
-  describedBy?: string;
+const props = withDefaults(
+  defineProps<{
+    title: string;
+    minutesToRead: number;
+    date: string;
+    location: string;
+    href: string;
+    tags?: [string?, string?];
+    describedBy?: string;
+    interactiveTags?: boolean;
+  }>(),
+  {
+    interactiveTags: true,
+  },
+);
+
+const emit = defineEmits<{
+  selectTag: [tag: string];
 }>();
 </script>
 
@@ -60,10 +71,24 @@ const props = defineProps<{
     >
       {{ props.location }}
     </span>
-    <Tag v-if="props.tags?.[1]" class="col-start-2 row-start-3 w-full">
+    <Tag
+      v-if="props.tags?.[1]"
+      :clickable="props.interactiveTags"
+      :active="isTagSelected(props.tags[1])"
+      :aria-label="`${props.tags[1]} タグで絞り込み`"
+      class="col-start-2 row-start-3 w-full"
+      @click="emit('selectTag', props.tags[1])"
+    >
       {{ props.tags[1] }}
     </Tag>
-    <Tag v-if="props.tags?.[0]" class="col-start-3 row-start-3 w-full">
+    <Tag
+      v-if="props.tags?.[0]"
+      :clickable="props.interactiveTags"
+      :active="isTagSelected(props.tags[0])"
+      :aria-label="`${props.tags[0]} タグで絞り込み`"
+      class="col-start-3 row-start-3 w-full"
+      @click="emit('selectTag', props.tags[0])"
+    >
       {{ props.tags[0] }}
     </Tag>
   </article>
