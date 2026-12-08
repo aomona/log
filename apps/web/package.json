@@ -10,6 +10,7 @@
     "dev:fixtures": "node scripts/dev-fixtures.mjs",
     "typecheck": "vue-tsc --noEmit",
     "build": "vp build",
+    "build:static": "node scripts/build-static.mjs",
     "preview": "vp preview",
     "prepare:void": "void prepare"
   },
