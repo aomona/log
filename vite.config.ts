@@ -19,6 +19,8 @@ const taskCacheInput = [
   "!.wrangler/**",
   "!.cloudflare",
   "!.cloudflare/**",
+  "!.agents",
+  "!.agents/**",
   "!dist",
   "!dist/**",
 ];
