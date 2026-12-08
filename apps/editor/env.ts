@@ -5,6 +5,8 @@ export default defineEnv({
   EDITOR_ORIGIN: url().default("https://editor.log.aomona.me"),
   // Public URL of the main blog site
   BLOG_URL: url().default("https://log.aomona.me"),
+  // Optional public custom domain for the R2 bucket (defaults to `${EDITOR_ORIGIN}/images`)
+  R2_PUBLIC_URL: url().optional(),
 
   // GitHub OAuth App credentials
   GITHUB_CLIENT_ID: string().optional(),

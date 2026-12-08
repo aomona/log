@@ -18,6 +18,7 @@ const DEV_FALLBACK_SESSION_SECRET = "log-editor-dev-session-secret-not-for-produ
 export interface EditorServerConfig {
   editorOrigin: string;
   blogUrl: string;
+  r2PublicUrl: string;
   githubClientId: string;
   githubClientSecret: string;
   githubOwner: string;
@@ -54,6 +55,7 @@ export function getEditorConfig(): EditorServerConfig {
   return {
     editorOrigin: env.EDITOR_ORIGIN.replace(/\/+$/, ""),
     blogUrl: env.BLOG_URL.replace(/\/+$/, ""),
+    r2PublicUrl: (env.R2_PUBLIC_URL || "").trim().replace(/\/+$/, ""),
     githubClientId,
     githubClientSecret,
     githubOwner,

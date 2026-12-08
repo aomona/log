@@ -12,6 +12,14 @@ import {
   encodeUtf8Base64,
   validateSlug,
 } from "@/server/github";
+import {
+  buildImageObjectKey,
+  deriveAltFromFilename,
+  detectImageTypeFromBytes,
+  isValidImageObjectKey,
+  resolvePublicImageUrl,
+  validateImageUpload,
+} from "@/server/images";
 import { decryptSession, encryptSession, parseCookieHeader } from "@/server/session";
 
 describe("editor session encryption", () => {
@@ -221,5 +229,53 @@ describe("LLM commit message generation", () => {
     expect(result.source).toBe("llm");
     expect(result.model).toBe("gpt-6-luna");
     expect(result.message).toBe("docs(night-walk): 夜の散歩の下書きを追加");
+  });
+});
+
+describe("R2 image upload helpers", () => {
+  it("detects PNG/JPEG magic bytes and rejects SVG/unsupported files", () => {
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+    expect(detectImageTypeFromBytes(pngBytes)).toBe("image/png");
+    expect(
+      validateImageUpload({ declaredType: "image/png", size: pngBytes.length, bytes: pngBytes }),
+    ).toEqual({ contentType: "image/png", extension: "png" });
+
+    const svgBytes = new TextEncoder().encode("<svg><script>alert(1)</script></svg>");
+    expect(() =>
+      validateImageUpload({
+        declaredType: "image/svg+xml",
+        size: svgBytes.length,
+        bytes: svgBytes,
+      }),
+    ).toThrow();
+  });
+
+  it("builds safe R2 object keys and public URLs", () => {
+    const key = buildImageObjectKey({
+      slug: "Morning Coffee!",
+      extension: "webp",
+      now: new Date("2026-12-09T00:00:00Z"),
+      randomId: "a1b2c3d4e5f6",
+    });
+    expect(key).toBe("articles/morning-coffee/20261209-a1b2c3d4e5f6.webp");
+    expect(isValidImageObjectKey(key)).toBe(true);
+    expect(isValidImageObjectKey("articles/../secret.png")).toBe(false);
+    expect(
+      resolvePublicImageUrl({
+        key,
+        r2PublicUrl: "",
+        requestOrigin: "https://editor.log.aomona.me",
+      }),
+    ).toBe(
+      "https://editor.log.aomona.me/images/articles/morning-coffee/20261209-a1b2c3d4e5f6.webp",
+    );
+    expect(
+      resolvePublicImageUrl({
+        key,
+        r2PublicUrl: "https://media.log.aomona.me/",
+        requestOrigin: "https://editor.log.aomona.me",
+      }),
+    ).toBe("https://media.log.aomona.me/articles/morning-coffee/20261209-a1b2c3d4e5f6.webp");
+    expect(deriveAltFromFilename("coffee_cup-photo.webp")).toBe("coffee cup photo");
   });
 });

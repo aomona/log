@@ -82,6 +82,15 @@ export interface EditorConfigStatus {
   editorOrigin: string;
 }
 
+export interface UploadedImageInfo {
+  key: string;
+  url: string;
+  contentType: string;
+  size: number;
+  alt: string;
+  uploadedAt?: string;
+}
+
 export interface SaveDraftResponse {
   slug: string;
   branch: string;
