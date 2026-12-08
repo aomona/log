@@ -12,7 +12,13 @@
         "pattern": "editor.log.aomona.me",
         "custom_domain": true
       }
+    ],
+    "r2_buckets": [
+      {
+        "binding": "STORAGE",
+        "bucket_name": "log-editor-storage"
+      }
     ]
   },
-  "text": "// void:published-traffic:v1:eyJ3b3JrZXJzX2RldiI6ZmFsc2UsInByZXZpZXdfdXJscyI6ZmFsc2UsInJvdXRlcyI6W3sicGF0dGVybiI6ImVkaXRvci5sb2cuYW9tb25hLm1lIiwiY3VzdG9tX2RvbWFpbiI6dHJ1ZX1dfQ\n{\n  \"name\": \"log-editor\",\n  \"account_id\": \"1ee487160d1c8983651d4fafc7be51c5\",\n  \"compatibility_date\": \"2026-02-24\",\n  \"routes\": [\n    {\n      \"pattern\": \"editor.log.aomona.me\",\n      \"custom_domain\": true\n    }\n  ]\n}\n"
+  "text": "{\n  \"name\": \"log-editor\",\n  \"account_id\": \"1ee487160d1c8983651d4fafc7be51c5\",\n  \"compatibility_date\": \"2026-02-24\",\n  \"routes\": [\n    {\n      \"pattern\": \"editor.log.aomona.me\",\n      \"custom_domain\": true\n    }\n  ],\n  \"r2_buckets\": [\n    {\n      \"binding\": \"STORAGE\",\n      \"bucket_name\": \"log-editor-storage\"\n    }\n  ]\n}\n"
 }
