@@ -16,7 +16,7 @@
     "test": "bun run --cwd apps/web test && bun run --cwd apps/web test:markdown && bun run --cwd apps/editor test",
     "build": "bun run --cwd apps/web build && bun run --cwd apps/editor build",
     "postinstall": "bun run --cwd apps/web prepare:void && bun run --cwd apps/editor prepare:void",
-    "prepare": "vp config --no-agent"
+    "prepare": "command -v git >/dev/null 2>&1 && vp config --no-agent || true"
   },
   "devDependencies": {
     "typescript": "^6.0.3",
