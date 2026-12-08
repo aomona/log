@@ -228,7 +228,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="journal-list relative flex min-h-0 flex-1">
+  <section class="journal-list relative -mr-3 flex min-h-0 flex-1 sm:mr-0">
     <h1 class="sr-only">記事一覧</h1>
     <p class="sr-only" role="status" aria-live="polite" aria-atomic="true">
       {{ liveAnnouncement }}
@@ -285,7 +285,7 @@ onUnmounted(() => {
             <li
               v-for="(article, index) in articles"
               :key="article.href"
-              class="sheet group/card absolute left-1/2 w-[min(688px,calc(100%-1.5rem))] rounded-xl border border-black/45 bg-white [corner-shape:superellipse(2)] forced-colors:border-[CanvasText] sm:w-[min(688px,calc(100%-2rem))] dark:border-white/42 dark:bg-zinc-950"
+              class="sheet group/card absolute left-1/2 rounded-xl border border-black/45 bg-white [corner-shape:superellipse(2)] forced-colors:border-[CanvasText] dark:border-white/42 dark:bg-zinc-950"
               :class="{
                 'sheet--leaving': index < progress,
                 'hover:border-black/75 focus-within:border-black/75 dark:hover:border-white/75 dark:focus-within:border-white/75':
@@ -354,11 +354,29 @@ onUnmounted(() => {
 
 .journal {
   --stage-height: 100cqh;
+  --gutter-start: 0.25rem;
+  --gutter-end: 0.25rem;
+  --arc-width: clamp(8px, 3cqw, 36px);
+  --sheet-width: min(
+    688px,
+    calc(100cqw - var(--arc-width) - var(--gutter-start) - var(--gutter-end))
+  );
+  --shift-x: max(
+    0px,
+    calc(var(--arc-width) + var(--gutter-start) - (100cqw - var(--sheet-width)) / 2)
+  );
   --sheet-height: min(13.5rem, 99cqh);
   --gap: min(64px, max(0px, (var(--stage-height) - var(--sheet-height) - 1rem) / 3));
-  --arc-width: clamp(14px, 3.5vw, 36px);
   --peek: min(calc(var(--stage-height) * 0.075), calc(var(--sheet-height) * 0.24));
   height: calc(var(--stage-height) + var(--scroll-distance));
+}
+
+@media (min-width: 40rem) {
+  .journal {
+    --gutter-start: 0.75rem;
+    --gutter-end: 0.75rem;
+    --arc-width: clamp(12px, 3.5cqw, 36px);
+  }
 }
 
 .stage {
@@ -367,13 +385,16 @@ onUnmounted(() => {
 }
 
 .sheet {
+  width: var(--sheet-width);
   --stack-top: calc(50% - var(--sheet-height) / 2 + var(--rear) * var(--gap) / 2);
   --spread-room: min(
     44px,
     max(0px, (var(--stage-height) - var(--sheet-height) - var(--rear) * var(--gap)) / 2 - 8px)
   );
   top: var(--stack-top);
-  translate: calc(-50% - sin(min(90deg, max(0, var(--offset)) * 18deg)) * var(--arc-width))
+  translate: calc(
+      -50% + var(--shift-x) - sin(min(90deg, max(0, var(--offset)) * 18deg)) * var(--arc-width)
+    )
     calc(
       -1 * max(0, var(--offset)) * var(--gap) - var(--spread) * var(--spread-room) * var(--depth) *
         var(--depth)
@@ -386,11 +407,15 @@ onUnmounted(() => {
   --peek-travel: calc(
     (var(--stage-height) + var(--sheet-height) - var(--rear) * var(--gap)) / 2 - var(--peek)
   );
-  translate: -50%
+  translate: calc(-50% + var(--shift-x))
     calc(var(--eased-exit) * var(--peek-travel) + max(0, var(--past) - 1) * (var(--peek) + 10px));
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .journal {
+    --arc-width: 0px;
+  }
+
   .sheet {
     top: calc(50% - var(--sheet-height) / 2);
     translate: -50% 0;

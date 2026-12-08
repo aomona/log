@@ -20,16 +20,24 @@ const ticks = computed(() =>
       const older = props.articles[index - 1]?.date;
       const year = article.date.slice(0, 4);
       const month = article.date.slice(0, 7);
-      const monthLabel = `${Number(month.slice(5))}月`;
-      const dayLabel = `${monthLabel}${Number(article.date.slice(8))}日`;
+      const monthNumber = Number(month.slice(5));
+      const dayNumber = Number(article.date.slice(8));
+      const monthLabel = `${monthNumber}月`;
+      const dayLabel = `${monthLabel}${dayNumber}日`;
+      const isYearStart = year !== older?.slice(0, 4);
+      const isMonthStart = month !== older?.slice(0, 7);
 
       return {
         ...article,
         index,
         month,
-        yearLabel: year !== older?.slice(0, 4) ? `${year}年` : "",
-        monthLabel: month !== older?.slice(0, 7) ? monthLabel : "",
+        yearLabel: isYearStart ? `${year}年` : "",
+        monthLabel: isMonthStart ? monthLabel : "",
         dayLabel,
+        compactLabel: isYearStart ? year : isMonthStart ? monthLabel : "",
+        compactActiveLabel: isYearStart
+          ? `${year.slice(2)}/${monthNumber}/${dayNumber}`
+          : `${monthNumber}/${dayNumber}`,
         fullDateLabel: `${year}年${dayLabel}`,
       };
     })
@@ -171,7 +179,7 @@ watch(() => props.progress, followProgress, { flush: "post" });
 <template>
   <nav
     aria-label="記事の時系列"
-    class="flex min-h-0 w-27 shrink-0 items-center sm:w-31 lg:absolute lg:inset-y-0 lg:right-2 lg:w-32 xl:right-8"
+    class="flex min-h-0 w-17 shrink-0 items-center sm:w-31 lg:absolute lg:inset-y-0 lg:right-2 lg:w-32 xl:right-8"
   >
     <p :id="timelineHelpId" class="sr-only">
       上下の矢印キーで記事を選びます。Homeで最新、Endで最古の記事へ移動できます。
@@ -199,10 +207,10 @@ watch(() => props.progress, followProgress, { flush: "post" });
             :aria-current="tick.index === props.active ? 'true' : undefined"
             :aria-describedby="tick.index === props.active ? timelineHelpId : undefined"
             :aria-label="`${tick.fullDateLabel} ${tick.title}`"
-            class="flex min-h-6 w-full cursor-pointer items-center gap-1 rounded py-0.5 text-left text-xs leading-none whitespace-nowrap tabular-nums text-zinc-600 hover:text-zinc-950 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-700 [@media(pointer:coarse)]:min-h-10 forced-colors:focus-visible:outline-[Highlight] dark:focus-visible:outline-sky-300 aria-current:font-semibold aria-current:text-zinc-950 sm:gap-2 dark:text-zinc-300 dark:hover:text-white dark:aria-current:text-white"
+            class="flex min-h-6 w-full cursor-pointer items-center gap-1 rounded py-0.5 text-left text-[0.6875rem] leading-none whitespace-nowrap tabular-nums text-zinc-600 hover:text-zinc-950 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-700 [@media(pointer:coarse)]:min-h-10 forced-colors:focus-visible:outline-[Highlight] dark:focus-visible:outline-sky-300 aria-current:font-semibold aria-current:text-zinc-950 sm:gap-2 sm:text-xs dark:text-zinc-300 dark:hover:text-white dark:aria-current:text-white"
             @click="emit('select', tick.index)"
           >
-            <span aria-hidden="true" class="relative w-5 shrink-0 sm:w-7">
+            <span aria-hidden="true" class="relative w-4 shrink-0 sm:w-7">
               <span
                 class="absolute top-1/2 right-0 -translate-y-1/2 rounded-full bg-zinc-950 forced-colors:border forced-colors:border-[CanvasText] forced-colors:bg-[CanvasText] dark:bg-white"
                 :class="{
@@ -220,7 +228,14 @@ watch(() => props.progress, followProgress, { flush: "post" });
                   tick.yearLabel || tick.month === activeMonth,
               }"
             >
-              {{ tick.yearLabel + (tick.index === props.active ? tick.dayLabel : tick.monthLabel) }}
+              <span class="sm:hidden">
+                {{ tick.index === props.active ? tick.compactActiveLabel : tick.compactLabel }}
+              </span>
+              <span class="hidden sm:inline">
+                {{
+                  tick.yearLabel + (tick.index === props.active ? tick.dayLabel : tick.monthLabel)
+                }}
+              </span>
             </span>
           </button>
         </li>
