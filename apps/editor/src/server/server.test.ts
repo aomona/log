@@ -211,15 +211,15 @@ describe("LLM commit message generation", () => {
 
     const result = await generateCommitMessage(
       input,
-      { provider: "openai", apiKey: "sk-test", model: "gpt-6-lunanisite" },
+      { provider: "openai", apiKey: "sk-test", model: "gpt-6-luna" },
       retryFetch,
     );
 
     expect(calls).toHaveLength(2);
-    expect(calls[0]?.model).toBe("gpt-6-lunanisite");
+    expect(calls[0]?.model).toBe("gpt-6-luna");
     expect(calls[1]).not.toHaveProperty("temperature");
     expect(result.source).toBe("llm");
-    expect(result.model).toBe("gpt-6-lunanisite");
+    expect(result.model).toBe("gpt-6-luna");
     expect(result.message).toBe("docs(night-walk): 夜の散歩の下書きを追加");
   });
 });

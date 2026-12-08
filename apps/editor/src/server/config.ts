@@ -2,13 +2,13 @@ import { env } from "void/env";
 import type { EditorConfigStatus, LlmProvider } from "@/types/editor";
 
 const DEFAULT_MODELS: Record<LlmProvider, string> = {
-  openai: "gpt-6-lunanisite",
+  openai: "gpt-6-luna",
   anthropic: "claude-haiku-4-5",
   gemini: "gemini-2.5-flash",
 };
 
 const PRESET_MODELS: Record<LlmProvider, string[]> = {
-  openai: ["gpt-6-lunanisite", "gpt-5-mini", "gpt-4.1-mini", "gpt-4o-mini"],
+  openai: ["gpt-6-luna", "gpt-5-mini", "gpt-4.1-mini", "gpt-4o-mini"],
   anthropic: ["claude-haiku-4-5", "claude-sonnet-4-5"],
   gemini: ["gemini-2.5-flash", "gemini-2.5-pro"],
 };
