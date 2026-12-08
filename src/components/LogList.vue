@@ -1,0 +1,399 @@
+<script setup lang="ts">
+import pages from "@void/md/pages";
+import { Link } from "@void/vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from "vue";
+import ArticleCard from "@/components/ArticleCard.vue";
+import ArticleTimeline from "@/components/ArticleTimeline.vue";
+import { calculateMinutesToRead } from "@/lib/calculateMinutesToRead";
+import { getMarkdownSource } from "@/lib/markdown";
+
+const articles = [...pages]
+  .sort((a, b) => new Date(a.frontmatter.date).getTime() - new Date(b.frontmatter.date).getTime())
+  .map((page) => ({
+    title: page.title,
+    minutesToRead: calculateMinutesToRead(getMarkdownSource(page.path)),
+    date: new Date(page.frontmatter.date).toISOString().slice(0, 10),
+    location: page.frontmatter.location,
+    tags: page.frontmatter.tags,
+    href: page.path.replace(/\.md$/, ""),
+  }));
+
+// The reference advances one card per 160px at 55% scroll sensitivity.
+const scrollPerCard = 290;
+const rearCards = 3;
+const newestIndex = Math.max(0, articles.length - 1);
+const initialCard = Math.max(0, newestIndex - rearCards);
+const scrollDistance = newestIndex * scrollPerCard;
+const cardHelpId = useId();
+const scrollport = ref<HTMLElement>();
+const stage = ref<HTMLElement>();
+const progress = ref(initialCard);
+const active = computed(() => Math.round(progress.value));
+const trail = ref(0);
+const spread = ref(0);
+const liveAnnouncement = ref("");
+let frame = 0;
+let settleTimer = 0;
+let announceTimer = 0;
+let lastFrame = 0;
+let spreadSpeed = 0;
+let reducedMotion: MediaQueryList | undefined;
+let target = initialCard;
+let pendingCardFocus: number | undefined;
+let lastAnnounced = initialCard;
+
+function formatJapaneseDate(date: string) {
+  const [year, month, day] = date.split("-");
+  return `${year}年${Number(month)}月${Number(day)}日`;
+}
+
+function announceSettled() {
+  window.clearTimeout(announceTimer);
+  const index = active.value;
+  if (index === lastAnnounced) return;
+  const article = articles[index];
+  if (!article) return;
+  lastAnnounced = index;
+  const position = newestIndex - index + 1;
+  liveAnnouncement.value = `全${articles.length}件中${position}件目: ${formatJapaneseDate(article.date)} ${article.title}`;
+}
+
+function scheduleAnnounce(delay = 250) {
+  window.clearTimeout(announceTimer);
+  announceTimer = window.setTimeout(announceSettled, delay);
+}
+
+function measureProgress() {
+  const distance = scrollport.value?.scrollTop ?? 0;
+  return newestIndex - Math.max(0, Math.min(distance, scrollDistance)) / scrollPerCard;
+}
+
+function animate(time: number) {
+  frame = 0;
+  const elapsed = lastFrame ? Math.max(1, Math.min(time - lastFrame, 100)) : 16;
+  const previous = progress.value;
+  const delta = target - previous;
+  const aligned = Math.abs(delta) <= 0.001;
+
+  if (reducedMotion?.matches || (aligned && spread.value <= 0.002)) {
+    progress.value = target;
+    trail.value = 0;
+    spread.value = 0;
+    spreadSpeed = 0;
+    lastFrame = 0;
+    scheduleAnnounce();
+    return;
+  }
+
+  progress.value = aligned ? target : previous + delta * (1 - Math.exp(-elapsed / 90));
+  const speed = aligned ? 0 : ((progress.value - previous) * 1000) / elapsed;
+  spreadSpeed += (Math.abs(speed) - spreadSpeed) * (1 - Math.exp(-elapsed / 110));
+  const strength = Math.max(0, Math.min(1, (spreadSpeed - 4.5) / 10));
+  const desiredSpread = strength * strength * (3 - 2 * strength);
+  spread.value += (desiredSpread - spread.value) * (1 - Math.exp(-elapsed / 110));
+  trail.value = Math.max(-10, Math.min(10, speed * 0.42));
+  lastFrame = time;
+  frame = requestAnimationFrame(animate);
+}
+
+function onScroll() {
+  target = measureProgress();
+  if (!frame && target !== progress.value) frame = requestAnimationFrame(animate);
+
+  window.clearTimeout(settleTimer);
+  const nearest = Math.round(target);
+  if (!reducedMotion?.matches && Math.abs(target - nearest) > 0.01) {
+    settleTimer = window.setTimeout(() => scrollToCard(nearest), 220);
+  } else if (!("onscrollend" in window)) {
+    scheduleAnnounce();
+  }
+}
+
+function onScrollEnd() {
+  if (Math.abs(target - progress.value) <= 0.01) scheduleAnnounce(120);
+}
+
+function onReducedMotionChange() {
+  if (!reducedMotion?.matches) return;
+  cancelAnimationFrame(frame);
+  frame = 0;
+  window.clearTimeout(settleTimer);
+  progress.value = target;
+  trail.value = 0;
+  spread.value = 0;
+  spreadSpeed = 0;
+  lastFrame = 0;
+  scheduleAnnounce(120);
+}
+
+function onTimelineWheel(event: WheelEvent) {
+  const viewport = scrollport.value;
+  if (!viewport || event.ctrlKey || !event.deltaY) return;
+  event.preventDefault();
+  const unit =
+    event.deltaMode === WheelEvent.DOM_DELTA_LINE
+      ? 16
+      : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+        ? viewport.clientHeight
+        : 1;
+  viewport.scrollBy({ top: event.deltaY * unit, behavior: "instant" });
+}
+
+function scrollToCard(index: number, instant = false) {
+  window.clearTimeout(settleTimer);
+  const next = Math.max(0, Math.min(articles.length - 1, index));
+  scrollport.value?.scrollTo({
+    top: (newestIndex - next) * scrollPerCard,
+    behavior: instant || reducedMotion?.matches ? "instant" : "smooth",
+  });
+}
+
+function selectCard(index: number, instant = false) {
+  pendingCardFocus = index;
+  const activeLink = stage.value?.querySelector("[data-active-card] a");
+  if (document.activeElement !== activeLink || Math.abs(index - active.value) > 1) {
+    stage.value?.focus({ preventScroll: true });
+  }
+  scrollToCard(index, instant);
+}
+
+function onKey(event: KeyboardEvent) {
+  if (
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.altKey ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey
+  ) {
+    return;
+  }
+  const current = pendingCardFocus ?? active.value;
+  const next = {
+    ArrowDown: current - 1,
+    ArrowRight: current + 1,
+    ArrowUp: current + 1,
+    ArrowLeft: current - 1,
+    PageUp: Math.min(newestIndex, current + rearCards),
+    PageDown: Math.max(0, current - rearCards),
+    Home: newestIndex,
+    End: 0,
+  }[event.key];
+  if (next === undefined || next === current || next < 0 || next > newestIndex) return;
+  event.preventDefault();
+  selectCard(next, true);
+}
+
+function onFocusOut(event: FocusEvent) {
+  if (!stage.value?.contains(event.relatedTarget as Node | null)) pendingCardFocus = undefined;
+}
+
+watch(active, async (index) => {
+  const group = stage.value;
+  if (!group) return;
+  const focused = document.activeElement;
+  const focusedCard = group.querySelector("[data-active-card] a");
+  if (
+    !((focused === group && pendingCardFocus === index) || (focusedCard && focused === focusedCard))
+  ) {
+    return;
+  }
+  pendingCardFocus = undefined;
+  await nextTick();
+  if (
+    index === active.value &&
+    (document.activeElement === focused || document.activeElement === document.body)
+  ) {
+    group.querySelector<HTMLElement>("[data-active-card] a")?.focus({ preventScroll: true });
+  }
+});
+
+onMounted(() => {
+  reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  reducedMotion.addEventListener("change", onReducedMotionChange);
+  const startCard = reducedMotion.matches ? newestIndex : initialCard;
+  if (scrollport.value) scrollport.value.scrollTop = (newestIndex - startCard) * scrollPerCard;
+  progress.value = target = measureProgress();
+  lastAnnounced = Math.round(progress.value);
+  window.addEventListener("resize", onScroll);
+});
+
+onUnmounted(() => {
+  reducedMotion?.removeEventListener("change", onReducedMotionChange);
+  window.removeEventListener("resize", onScroll);
+  cancelAnimationFrame(frame);
+  window.clearTimeout(settleTimer);
+  window.clearTimeout(announceTimer);
+});
+</script>
+
+<template>
+  <section class="journal-list relative flex min-h-0 flex-1">
+    <h1 class="sr-only">記事一覧</h1>
+    <p class="sr-only" role="status" aria-live="polite" aria-atomic="true">
+      {{ liveAnnouncement }}
+    </p>
+    <div
+      ref="scrollport"
+      class="scrollport min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain [container-type:size] [scrollbar-width:none]"
+      @scroll.passive="onScroll"
+      @scrollend="onScrollEnd"
+    >
+      <div
+        v-if="articles.length"
+        class="journal relative"
+        :style="{ '--scroll-distance': `${scrollDistance}px` }"
+      >
+        <div
+          ref="stage"
+          role="group"
+          tabindex="-1"
+          aria-label="記事カード"
+          class="stage sticky isolate overflow-clip focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-700 forced-colors:focus-visible:outline-[Highlight] dark:focus-visible:outline-sky-300"
+          @keydown="onKey"
+          @focusout="onFocusOut"
+        >
+          <p :id="cardHelpId" class="sr-only">
+            上下の矢印キーで記事を選び、Enterで開きます。PageUpとPageDownでまとめて移動、Homeで最新、Endで最古の記事へ移動できます。
+          </p>
+          <svg class="pointer-events-none absolute size-0" aria-hidden="true">
+            <defs>
+              <filter id="journal-motion-trail" x="-5%" y="-5%" width="110%" height="110%">
+                <feGaussianBlur in="SourceGraphic" stdDeviation="0.55" />
+                <feComponentTransfer result="ghost">
+                  <feFuncA type="linear" slope="0.24" />
+                </feComponentTransfer>
+                <feOffset in="ghost" :dx="-trail" :dy="-trail * 0.7" result="far" />
+                <feOffset in="ghost" :dx="-trail * 0.44" :dy="-trail * 0.31" result="near" />
+                <feMerge>
+                  <feMergeNode in="far" />
+                  <feMergeNode in="near" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
+          </svg>
+          <ul
+            role="list"
+            class="absolute inset-0 motion-reduce:filter-none!"
+            :style="{
+              '--rear': Math.min(rearCards, newestIndex - progress),
+              '--spread': spread,
+              filter: Math.abs(trail) > 0.18 ? 'url(#journal-motion-trail)' : undefined,
+            }"
+          >
+            <li
+              v-for="(article, index) in articles"
+              :key="article.href"
+              class="sheet group/card absolute left-1/2 w-[min(688px,calc(100%-1.5rem))] rounded-xl border border-black/45 bg-white [corner-shape:superellipse(2)] forced-colors:border-[CanvasText] sm:w-[min(688px,calc(100%-2rem))] dark:border-white/42 dark:bg-zinc-950"
+              :class="{
+                'sheet--leaving': index < progress,
+                'hover:border-black/75 focus-within:border-black/75 dark:hover:border-white/75 dark:focus-within:border-white/75':
+                  index !== active,
+                'motion-reduce:invisible': index !== active,
+              }"
+              :style="{
+                '--offset': index - progress,
+                '--depth': Math.max(0, Math.min(1, (index - progress) / rearCards)),
+                '--past': Math.max(0, progress - index),
+                opacity: Math.max(
+                  0,
+                  Math.min(1, index - progress + 2, progress + rearCards + 1 - index),
+                ),
+                zIndex: articles.length - index,
+              }"
+              :inert="index < active - 1 || index > active + rearCards"
+            >
+              <div :inert="index !== active" :data-active-card="index === active ? '' : undefined">
+                <ArticleCard
+                  v-bind="article"
+                  :described-by="index === active ? cardHelpId : undefined"
+                />
+              </div>
+              <Link
+                v-if="index > active && index <= active + rearCards"
+                :href="article.href"
+                prefetch="hover"
+                tabindex="-1"
+                class="absolute inset-0 cursor-pointer rounded-[inherit] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-700 forced-colors:focus-visible:outline-[Highlight] dark:focus-visible:outline-sky-300"
+                :aria-label="article.title"
+              />
+              <button
+                v-else-if="index === active - 1"
+                type="button"
+                tabindex="-1"
+                class="absolute inset-0 cursor-pointer rounded-[inherit] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-700 forced-colors:focus-visible:outline-[Highlight] dark:focus-visible:outline-sky-300"
+                :aria-label="`${article.title}を手前に移動`"
+                @click="selectCard(index)"
+              ></button>
+            </li>
+          </ul>
+        </div>
+      </div>
+      <p v-else class="grid h-full place-items-center text-sm text-zinc-600 dark:text-zinc-300">
+        記事はまだありません
+      </p>
+    </div>
+    <ArticleTimeline
+      v-if="articles.length"
+      :articles="articles"
+      :active="active"
+      :progress="progress"
+      @select="scrollToCard"
+      @wheel="onTimelineWheel"
+    />
+  </section>
+</template>
+
+<style scoped>
+@media (max-height: 26em) {
+  .scrollport {
+    min-height: 18rem;
+  }
+}
+
+.journal {
+  --stage-height: 100cqh;
+  --sheet-height: min(13.5rem, 99cqh);
+  --gap: min(64px, max(0px, (var(--stage-height) - var(--sheet-height) - 1rem) / 3));
+  --arc-width: clamp(14px, 3.5vw, 36px);
+  --peek: min(calc(var(--stage-height) * 0.075), calc(var(--sheet-height) * 0.24));
+  height: calc(var(--stage-height) + var(--scroll-distance));
+}
+
+.stage {
+  top: 0;
+  height: var(--stage-height);
+}
+
+.sheet {
+  --stack-top: calc(50% - var(--sheet-height) / 2 + var(--rear) * var(--gap) / 2);
+  --spread-room: min(
+    44px,
+    max(0px, (var(--stage-height) - var(--sheet-height) - var(--rear) * var(--gap)) / 2 - 8px)
+  );
+  top: var(--stack-top);
+  translate: calc(-50% - sin(min(90deg, max(0, var(--offset)) * 18deg)) * var(--arc-width))
+    calc(
+      -1 * max(0, var(--offset)) * var(--gap) - var(--spread) * var(--spread-room) * var(--depth) *
+        var(--depth)
+    );
+}
+
+.sheet--leaving {
+  --exit: min(1, var(--past));
+  --eased-exit: calc(var(--exit) * var(--exit) * (3 - 2 * var(--exit)));
+  --peek-travel: calc(
+    (var(--stage-height) + var(--sheet-height) - var(--rear) * var(--gap)) / 2 - var(--peek)
+  );
+  translate: -50%
+    calc(var(--eased-exit) * var(--peek-travel) + max(0, var(--past) - 1) * (var(--peek) + 10px));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet {
+    top: calc(50% - var(--sheet-height) / 2);
+    translate: -50% 0;
+  }
+}
+</style>

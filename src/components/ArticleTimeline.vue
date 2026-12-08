@@ -1,0 +1,230 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, useId, watch } from "vue";
+
+const props = defineProps<{
+  articles: { title: string; date: string }[];
+  active: number;
+  progress: number;
+}>();
+
+const emit = defineEmits<{
+  select: [index: number, instant?: boolean];
+}>();
+
+const timelineHelpId = useId();
+const activeMonth = computed(() => props.articles[props.active]?.date.slice(0, 7));
+
+const ticks = computed(() =>
+  props.articles
+    .map((article, index) => {
+      const older = props.articles[index - 1]?.date;
+      const year = article.date.slice(0, 4);
+      const month = article.date.slice(0, 7);
+      const monthLabel = `${Number(month.slice(5))}月`;
+      const dayLabel = `${monthLabel}${Number(article.date.slice(8))}日`;
+
+      return {
+        ...article,
+        index,
+        month,
+        yearLabel: year !== older?.slice(0, 4) ? `${year}年` : "",
+        monthLabel: month !== older?.slice(0, 7) ? monthLabel : "",
+        dayLabel,
+        fullDateLabel: `${year}年${dayLabel}`,
+      };
+    })
+    .reverse(),
+);
+
+const rail = ref<HTMLElement>();
+const list = ref<HTMLOListElement>();
+let drag: { id: number; start: number; y: number; row: number } | undefined;
+let edgeFrame = 0;
+let edgeTime = 0;
+
+function markerStyle(index: number) {
+  const distance = (index - props.progress) / 3.2;
+  const strength = Math.max(0, 1 - distance * distance) ** 2;
+  return {
+    width: `${4 + strength * 12}px`,
+    height: `${4 + strength * 2.5}px`,
+    opacity: 0.55 + 0.45 * strength,
+  };
+}
+
+function followProgress() {
+  const viewport = rail.value;
+  if (!viewport || !list.value || drag || !ticks.value.length) return;
+  const { clientHeight, scrollHeight, scrollTop } = viewport;
+  if (scrollHeight <= clientHeight) return;
+
+  const rowHeight = list.value.clientHeight / ticks.value.length;
+  const markerY = (ticks.value.length - 0.5 - props.progress) * rowHeight;
+  const inset = Math.min(3 * rowHeight, clientHeight / 4);
+  const start = markerY - inset;
+  const end = markerY - clientHeight + inset;
+  if (scrollTop > start) viewport.scrollTop = start;
+  else if (scrollTop < end) viewport.scrollTop = end;
+}
+
+function seekAtPointer() {
+  if (!drag || !rail.value || !list.value) return;
+  const viewport = rail.value.getBoundingClientRect();
+  const bounds = list.value.getBoundingClientRect();
+  const y = Math.max(viewport.top, Math.min(viewport.bottom - 1, drag.y));
+  const distance = (y - bounds.top) / bounds.height;
+  const row = Math.max(
+    0,
+    Math.min(ticks.value.length - 1, Math.floor(distance * ticks.value.length)),
+  );
+  if (row === drag.row) return;
+  drag.row = row;
+  emit("select", ticks.value[row].index, true);
+}
+
+function scrollAtEdge(time: number) {
+  edgeFrame = 0;
+  const viewport = rail.value;
+  if (!drag || !viewport) return;
+
+  const bounds = viewport.getBoundingClientRect();
+  const edge = Math.min(32, bounds.height / 4);
+  const above = Math.max(0, bounds.top + edge - drag.y);
+  const below = Math.max(0, drag.y - (bounds.bottom - edge));
+  const direction = Math.sign(below - above);
+  const limit = viewport.scrollHeight - viewport.clientHeight;
+  if (!direction || (direction < 0 ? viewport.scrollTop <= 0 : viewport.scrollTop >= limit)) {
+    return;
+  }
+
+  const strength = Math.min(1, Math.max(above, below) / edge);
+  const elapsed = Math.min(32, time - edgeTime);
+  edgeTime = time;
+  viewport.scrollTop += direction * (0.08 + strength * 0.28) * elapsed;
+  seekAtPointer();
+  edgeFrame = requestAnimationFrame(scrollAtEdge);
+}
+
+function onPointerDown(event: PointerEvent) {
+  if (!event.isPrimary || event.button !== 0) return;
+  drag = { id: event.pointerId, start: event.clientY, y: event.clientY, row: -1 };
+}
+
+function onPointerMove(event: PointerEvent) {
+  if (!list.value || drag?.id !== event.pointerId || !event.buttons) return;
+  if (drag.row === -1) {
+    if (Math.abs(event.clientY - drag.start) < 4) return;
+    list.value.setPointerCapture(event.pointerId);
+  }
+
+  drag.y = event.clientY;
+  seekAtPointer();
+  if (!edgeFrame) {
+    edgeTime = performance.now();
+    edgeFrame = requestAnimationFrame(scrollAtEdge);
+  }
+}
+
+function onPointerEnd(event: PointerEvent) {
+  if (drag?.id !== event.pointerId) return;
+  if (event.type === "lostpointercapture" && event.target !== list.value) return;
+  drag = undefined;
+  cancelAnimationFrame(edgeFrame);
+  edgeFrame = 0;
+}
+
+function onPointerLeave(event: PointerEvent) {
+  if (drag?.row === -1) onPointerEnd(event);
+}
+
+function onKey(event: KeyboardEvent) {
+  if (
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.altKey ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey
+  )
+    return;
+  const index = Number((event.target as HTMLElement).dataset.index);
+  if (!Number.isInteger(index)) return;
+  const last = ticks.value.length - 1;
+  const row = last - index;
+  const next = {
+    ArrowUp: Math.max(0, row - 1),
+    ArrowDown: Math.min(last, row + 1),
+    Home: 0,
+    End: last,
+  }[event.key];
+  if (next === undefined || next === row) return;
+  event.preventDefault();
+  list.value?.children[next]?.querySelector("button")?.focus();
+  emit("select", ticks.value[next].index, true);
+}
+
+onMounted(followProgress);
+onUnmounted(() => cancelAnimationFrame(edgeFrame));
+watch(() => props.progress, followProgress, { flush: "post" });
+</script>
+
+<template>
+  <nav
+    aria-label="記事の時系列"
+    class="flex min-h-0 w-27 shrink-0 items-center sm:w-31 lg:absolute lg:inset-y-0 lg:right-2 lg:w-32 xl:right-8"
+  >
+    <p :id="timelineHelpId" class="sr-only">
+      上下の矢印キーで記事を選びます。Homeで最新、Endで最古の記事へ移動できます。
+    </p>
+    <div
+      ref="rail"
+      class="max-h-[min(100%,55dvh,26rem)] w-full overflow-y-auto overscroll-y-contain [touch-action:pan-x_pinch-zoom] [scrollbar-width:none]"
+    >
+      <ol
+        ref="list"
+        class="select-none"
+        @keydown="onKey"
+        @pointerdown="onPointerDown"
+        @pointermove="onPointerMove"
+        @pointerup="onPointerEnd"
+        @pointerleave="onPointerLeave"
+        @pointercancel="onPointerEnd"
+        @lostpointercapture="onPointerEnd"
+      >
+        <li v-for="tick in ticks" :key="tick.index">
+          <button
+            type="button"
+            :data-index="tick.index"
+            :tabindex="tick.index === props.active ? undefined : -1"
+            :aria-current="tick.index === props.active ? 'true' : undefined"
+            :aria-describedby="tick.index === props.active ? timelineHelpId : undefined"
+            :aria-label="`${tick.fullDateLabel} ${tick.title}`"
+            class="flex min-h-6 w-full cursor-pointer items-center gap-1 rounded py-0.5 text-left text-xs leading-none whitespace-nowrap tabular-nums text-zinc-600 hover:text-zinc-950 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-700 [@media(pointer:coarse)]:min-h-10 forced-colors:focus-visible:outline-[Highlight] dark:focus-visible:outline-sky-300 aria-current:font-semibold aria-current:text-zinc-950 sm:gap-2 dark:text-zinc-300 dark:hover:text-white dark:aria-current:text-white"
+            @click="emit('select', tick.index)"
+          >
+            <span aria-hidden="true" class="relative w-5 shrink-0 sm:w-7">
+              <span
+                class="absolute top-1/2 right-0 -translate-y-1/2 rounded-full bg-zinc-950 forced-colors:border forced-colors:border-[CanvasText] forced-colors:bg-[CanvasText] dark:bg-white"
+                :class="{
+                  'forced-colors:border-[Highlight] forced-colors:bg-[Highlight]':
+                    tick.index === props.active,
+                }"
+                :style="markerStyle(tick.index)"
+              ></span>
+            </span>
+            <span
+              v-if="tick.yearLabel || tick.monthLabel || tick.index === props.active"
+              aria-hidden="true"
+              :class="{
+                'font-semibold text-zinc-900 dark:text-zinc-100':
+                  tick.yearLabel || tick.month === activeMonth,
+              }"
+            >
+              {{ tick.yearLabel + (tick.index === props.active ? tick.dayLabel : tick.monthLabel) }}
+            </span>
+          </button>
+        </li>
+      </ol>
+    </div>
+  </nav>
+</template>
