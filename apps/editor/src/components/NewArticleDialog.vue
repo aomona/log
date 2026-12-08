@@ -69,16 +69,23 @@ defineExpose({ open, close });
       ブランチが作成されます。
     </p>
 
-    <form class="mt-4 flex flex-col gap-3.5" @submit.prevent="onSubmit">
+    <form
+      class="mt-4 flex flex-col gap-3.5"
+      toolname="create_article_form"
+      tooldescription="Create a new blog article draft with a URL slug and optional initial title."
+      @submit.prevent="onSubmit"
+    >
       <label class="flex flex-col gap-1 text-xs text-zinc-700 dark:text-zinc-300">
         <span>スラッグ（ファイル名・ブランチ名）</span>
         <input
           v-model="slugInput"
+          name="slug"
           type="text"
           autofocus
           required
           autocomplete="off"
           placeholder="morning-coffee-notes"
+          toolparamdescription="URL-safe article slug using lowercase letters, numbers, and hyphens."
           class="min-h-10 rounded-lg border border-zinc-400 bg-transparent px-3 font-mono text-sm text-zinc-950 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-zinc-600 dark:text-zinc-100"
         />
         <span
@@ -95,8 +102,10 @@ defineExpose({ open, close });
         <span>記事タイトル（後から変更可能）</span>
         <input
           v-model="titleInput"
+          name="title"
           type="text"
           placeholder="朝のコーヒーとノート"
+          toolparamdescription="Optional initial title for the new article."
           class="min-h-10 rounded-lg border border-zinc-400 bg-transparent px-3 text-sm text-zinc-950 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-zinc-600 dark:text-zinc-100"
         />
       </label>

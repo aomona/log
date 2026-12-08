@@ -42,6 +42,7 @@ import {
   saveLocalDraft,
   type LocalDraftRecord,
 } from "@/lib/localDraftStore";
+import { registerEditorWebMcpTools, type WebMcpRegistrationHandle } from "@/lib/webmcp";
 import type {
   ArticleFrontmatterData,
   ArticleSummary,
@@ -114,6 +115,8 @@ const optionsPopoverId = useId();
 const optionsTriggerRef = ref<HTMLButtonElement>();
 const optionsPopoverRef = ref<HTMLElement>();
 const optionsOpen = ref(false);
+const webMcpStatus = ref<{ supported: boolean; count: number }>({ supported: false, count: 0 });
+let webMcpHandle: WebMcpRegistrationHandle | null = null;
 
 // Mobile Navigation Drawer (<dialog> with scroll-snap per Modern Web Guidance)
 const mobileDrawerRef = ref<HTMLDialogElement>();
@@ -636,6 +639,115 @@ onMounted(async () => {
   if (firstDraft) {
     await selectArticle(firstDraft);
   }
+
+  webMcpHandle = await registerEditorWebMcpTools({
+    getArticles: () => articles.value,
+    getLocalDrafts: () => localDrafts.value,
+    getActiveState: () => ({
+      slug: activeSlug.value,
+      branch: activeBranchDisplay.value,
+      hasDraftBranch: hasDraftBranch.value,
+      publishedOnDefault: publishedOnDefault.value,
+      isDirtyComparedToRemote: isDirtyComparedToRemote.value,
+      minutesToRead: minutesToRead.value,
+      editorMode: editorMode.value,
+      fullWidth: fullWidth.value,
+      showProperties: showProperties.value,
+      frontmatter: frontmatter.value,
+      bodyMarkdown: bodyMarkdown.value,
+      serializedMarkdown: serializedMarkdown.value,
+      pr: activePr.value,
+      commits: commits.value,
+    }),
+    openArticle: async (slug: string) => {
+      await selectArticle(slug);
+    },
+    createArticle: (payload) => handleCreateNew(payload),
+    updateFrontmatter: (patch) => {
+      frontmatter.value = {
+        ...frontmatter.value,
+        ...patch,
+      };
+      return frontmatter.value;
+    },
+    updateBodyMarkdown: (content, mode) => {
+      if (mode === "append") {
+        bodyMarkdown.value = bodyMarkdown.value
+          ? `${bodyMarkdown.value.trimEnd()}\n\n${content}`
+          : content;
+      } else if (mode === "prepend") {
+        bodyMarkdown.value = bodyMarkdown.value
+          ? `${content}\n\n${bodyMarkdown.value.trimStart()}`
+          : content;
+      } else {
+        bodyMarkdown.value = content;
+      }
+      return bodyMarkdown.value;
+    },
+    setEditorView: (options) => {
+      if (options.mode === "visual" || options.mode === "markdown") {
+        editorMode.value = options.mode;
+      }
+      if (typeof options.fullWidth === "boolean") {
+        fullWidth.value = options.fullWidth;
+      }
+      if (typeof options.showProperties === "boolean") {
+        showProperties.value = options.showProperties;
+      }
+      return {
+        mode: editorMode.value,
+        fullWidth: fullWidth.value,
+        showProperties: showProperties.value,
+      };
+    },
+    previewCommitMessage: async () => {
+      if (!activeSlug.value) {
+        throw new Error("No article is currently open.");
+      }
+      const result = await generateDraftCommitMessage(activeSlug.value, {
+        markdown: serializedMarkdown.value,
+        title: frontmatter.value.title,
+        model: selectedLlmModel.value,
+      });
+      customCommitMessage.value = result.message;
+      return result;
+    },
+    saveDraftToGitHub: async (commitMessageOverride?: string) => {
+      if (!activeSlug.value) {
+        throw new Error("No article is currently open.");
+      }
+      if (commitMessageOverride !== undefined) {
+        customCommitMessage.value = commitMessageOverride;
+      }
+      await handleSaveDraftToGitHub();
+      if (!lastCommitResult.value) {
+        throw new Error(statusBanner.value?.text || "GitHubへの下書き保存に失敗しました。");
+      }
+      return {
+        branch: activeBranchDisplay.value,
+        ...lastCommitResult.value,
+      };
+    },
+    submitPullRequest: async (payload) => {
+      if (!activeSlug.value) {
+        throw new Error("No article is currently open.");
+      }
+      const result = await submitArticlePullRequest(activeSlug.value, payload);
+      activePr.value = result.pr;
+      await loadArticlesList();
+      statusBanner.value = {
+        kind: "success",
+        text: result.created
+          ? `Pull Request #${result.pr.number} を作成しました。`
+          : `Pull Request #${result.pr.number} を更新しました。`,
+      };
+      return result;
+    },
+  });
+  webMcpStatus.value = {
+    supported: webMcpHandle.supported,
+    count: webMcpHandle.toolNames.length,
+  };
 });
 
 onUnmounted(() => {
@@ -643,6 +755,7 @@ onUnmounted(() => {
   window.removeEventListener("keydown", onGlobalKeyDown);
   drawerObserver?.disconnect();
   cleanupDrawerScrollFallback?.();
+  webMcpHandle?.cleanup();
 });
 </script>
 
@@ -1034,6 +1147,21 @@ onUnmounted(() => {
                   </a>
                 </li>
               </ul>
+            </div>
+
+            <!-- WebMCP Status Footer -->
+            <div
+              class="mt-2.5 flex items-center justify-between gap-2 border-t border-zinc-200 px-1 pt-2 text-[0.6875rem] text-zinc-500 dark:border-zinc-800 dark:text-zinc-400"
+            >
+              <span>WebMCP</span>
+              <span
+                v-if="webMcpStatus.supported"
+                class="inline-flex items-center gap-1.5 tabular-nums"
+              >
+                <span class="size-1.5 rounded-full bg-emerald-500" aria-hidden="true"></span>
+                <span>{{ webMcpStatus.count }} tools ready</span>
+              </span>
+              <span v-else class="text-zinc-400 dark:text-zinc-500">未対応ブラウザ</span>
             </div>
           </div>
         </div>

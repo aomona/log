@@ -82,14 +82,21 @@ defineExpose({ open, close });
       {{ branch }} → {{ defaultBranch }}
     </p>
 
-    <form class="mt-4 flex flex-col gap-3.5" @submit.prevent="onSubmit">
+    <form
+      class="mt-4 flex flex-col gap-3.5"
+      toolname="submit_article_pr_form"
+      tooldescription="Create or update a GitHub Pull Request for the currently active article branch."
+      @submit.prevent="onSubmit"
+    >
       <label class="flex flex-col gap-1 text-xs text-zinc-700 dark:text-zinc-300">
         <span>PR タイトル</span>
         <input
           v-model="prTitle"
+          name="title"
           type="text"
           autofocus
           required
+          toolparamdescription="Pull Request title."
           class="min-h-10 rounded-lg border border-zinc-400 bg-transparent px-3 text-sm text-zinc-950 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-zinc-600 dark:text-zinc-100"
         />
       </label>
@@ -98,7 +105,9 @@ defineExpose({ open, close });
         <span>説明（Markdown可）</span>
         <textarea
           v-model="prBody"
+          name="body"
           rows="6"
+          toolparamdescription="Pull Request description written in Markdown."
           class="rounded-lg border border-zinc-400 bg-transparent p-3 font-mono text-xs leading-relaxed text-zinc-950 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-zinc-600 dark:text-zinc-100"
         ></textarea>
       </label>
@@ -109,7 +118,9 @@ defineExpose({ open, close });
       >
         <input
           v-model="isDraftPr"
+          name="draft"
           type="checkbox"
+          toolparamdescription="Create the Pull Request as a draft PR."
           class="size-4 accent-zinc-900 dark:accent-zinc-100"
         />
         <span>Draft Pull Request として作成する</span>
