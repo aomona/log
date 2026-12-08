@@ -24,12 +24,20 @@ async function handleLogout() {
 </script>
 
 <template>
-  <EditorHeader
-    :user="user"
+  <ArticleWorkspace
+    v-if="authenticated"
     :config="props.config"
+    :user="user"
     :logging-out="loggingOut"
     @logout="handleLogout"
   />
-  <ArticleWorkspace v-if="authenticated" :config="props.config" />
-  <SignInCard v-else :config="props.config" :auth-error="props.authError" />
+  <div v-else class="mx-auto flex min-h-dvh w-full max-w-6xl flex-col gap-6 p-4 sm:px-6 lg:px-8">
+    <EditorHeader
+      :user="user"
+      :config="props.config"
+      :logging-out="loggingOut"
+      @logout="handleLogout"
+    />
+    <SignInCard :config="props.config" :auth-error="props.authError" />
+  </div>
 </template>

@@ -59,7 +59,7 @@ defineExpose({ open, close });
     ref="dialogRef"
     :aria-labelledby="headingId"
     closedby="closerequest"
-    class="m-auto w-[min(34rem,calc(100vw-2rem))] rounded-xl border border-black/45 bg-white p-6 text-zinc-950 [corner-shape:superellipse(2)] dark:border-white/42 dark:bg-zinc-950 dark:text-zinc-100"
+    class="m-auto w-[min(34rem,calc(100vw-2rem))] rounded-xl border border-zinc-200 bg-white p-6 text-zinc-950 shadow-2xl dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100"
   >
     <div class="flex items-center justify-between gap-2">
       <h1 :id="headingId" class="inline-flex items-center gap-2 text-lg font-medium">
@@ -122,7 +122,7 @@ defineExpose({ open, close });
       <div class="mt-2 flex justify-end gap-2">
         <button
           type="button"
-          class="min-h-9 cursor-pointer rounded-full border border-zinc-400 px-4 text-sm text-zinc-800 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-zinc-600 dark:text-zinc-200 dark:hover:bg-zinc-800"
+          class="min-h-8 cursor-pointer rounded-md border border-zinc-300 px-3.5 text-xs text-zinc-700 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
           @click="close"
         >
           閉じる
@@ -130,7 +130,7 @@ defineExpose({ open, close });
         <button
           type="submit"
           :disabled="submitting"
-          class="min-h-9 cursor-pointer rounded-full border border-zinc-900 bg-zinc-900 px-4 text-sm font-medium text-white hover:bg-zinc-800 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50 dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-200"
+          class="min-h-8 cursor-pointer rounded-md bg-zinc-900 px-3.5 text-xs font-medium text-white hover:bg-zinc-800 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-200"
         >
           {{ submitting ? "送信中…" : existingPr ? "PRを更新" : "PRを作成" }}
         </button>

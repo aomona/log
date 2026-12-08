@@ -4,17 +4,20 @@ import {
   Code2,
   ExternalLink,
   Eye,
-  FilePlus2,
   GitBranch,
   GitCommitHorizontal,
   GitPullRequest,
   History,
+  MoreHorizontal,
+  PanelLeft,
   RotateCcw,
   Save,
   Sparkles,
+  SquarePen,
+  X,
 } from "@lucide/vue";
 import { calculateMinutesToRead } from "@log/shared/lib/calculateMinutesToRead";
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, useId, watch } from "vue";
 import ArticleSidebar from "@/components/ArticleSidebar.vue";
 import NewArticleDialog from "@/components/NewArticleDialog.vue";
 import PrDialog from "@/components/PrDialog.vue";
@@ -23,6 +26,7 @@ import {
   createDefaultFrontmatter,
   parseArticleMarkdown,
   serializeArticleMarkdown,
+  slugifyInput,
 } from "@/lib/articleDocument";
 import {
   fetchArticleDetail,
@@ -44,12 +48,25 @@ import type {
   CommitMessageResult,
   CommitSummary,
   EditorConfigStatus,
+  EditorUser,
   PullRequestInfo,
 } from "@/types/editor";
 
 const props = defineProps<{
   config: EditorConfigStatus;
+  user: EditorUser | null;
+  loggingOut?: boolean;
 }>();
+
+const emit = defineEmits<{
+  logout: [];
+}>();
+
+const CUSTOM_MODEL_OPTION = "__custom__";
+const MODEL_STORAGE_KEY = "log-editor:llm-model";
+const SIDEBAR_STORAGE_KEY = "log-editor:sidebar-collapsed";
+const FULL_WIDTH_STORAGE_KEY = "log-editor:full-width";
+const SHOW_PROPS_STORAGE_KEY = "log-editor:show-properties";
 
 const articles = ref<ArticleSummary[]>([]);
 const localDrafts = ref<LocalDraftRecord[]>([]);
@@ -71,11 +88,12 @@ const frontmatter = ref<ArticleFrontmatterData>(createDefaultFrontmatter());
 const bodyMarkdown = ref("");
 const editorMode = ref<"visual" | "markdown">("visual");
 
-const CUSTOM_MODEL_OPTION = "__custom__";
-const MODEL_STORAGE_KEY = "log-editor:llm-model";
+// Notion workspace UI preferences
+const sidebarCollapsed = ref(false);
+const fullWidth = ref(false);
+const showProperties = ref(true);
 
 const customCommitMessage = ref("");
-const showCommitOptions = ref(false);
 const selectedModelOption = ref(props.config.llmModel);
 const customModelInput = ref("");
 const lastCommitResult = ref<{
@@ -90,6 +108,20 @@ const lastLocalSavedAt = ref<string | null>(null);
 
 const newArticleDialogRef = ref<InstanceType<typeof NewArticleDialog>>();
 const prDialogRef = ref<InstanceType<typeof PrDialog>>();
+
+// Native Popover (••• page/git options)
+const optionsPopoverId = useId();
+const optionsTriggerRef = ref<HTMLButtonElement>();
+const optionsPopoverRef = ref<HTMLElement>();
+const optionsOpen = ref(false);
+
+// Mobile Navigation Drawer (<dialog> with scroll-snap per Modern Web Guidance)
+const mobileDrawerRef = ref<HTMLDialogElement>();
+const mobileScrollerRef = ref<HTMLElement>();
+const mobileSheetRef = ref<HTMLElement>();
+const mobileDrawerOpen = ref(false);
+let drawerObserver: IntersectionObserver | null = null;
+let cleanupDrawerScrollFallback: (() => void) | null = null;
 
 let localSaveTimer = 0;
 
@@ -131,24 +163,31 @@ watch([selectedModelOption, customModelInput], () => {
   }
 });
 
-const tag0 = computed({
-  get: () => frontmatter.value.tags[0] ?? "",
-  set: (value: string) => {
-    frontmatter.value = {
-      ...frontmatter.value,
-      tags: [value || undefined, frontmatter.value.tags[1]],
-    };
-  },
+watch(sidebarCollapsed, (val) => {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, val ? "1" : "0");
+  } catch {
+    // Ignore
+  }
 });
 
-const tag1 = computed({
-  get: () => frontmatter.value.tags[1] ?? "",
-  set: (value: string) => {
-    frontmatter.value = {
-      ...frontmatter.value,
-      tags: [frontmatter.value.tags[0], value || undefined],
-    };
-  },
+watch(fullWidth, (val) => {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(FULL_WIDTH_STORAGE_KEY, val ? "1" : "0");
+  } catch {
+    // Ignore
+  }
+});
+
+watch(showProperties, (val) => {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(SHOW_PROPS_STORAGE_KEY, val ? "1" : "0");
+  } catch {
+    // Ignore
+  }
 });
 
 function refreshLocalDrafts() {
@@ -196,6 +235,7 @@ function applyMarkdownToEditor(rawMarkdown: string) {
 }
 
 async function selectArticle(slug: string) {
+  closeMobileDrawer();
   window.clearTimeout(localSaveTimer);
   activeSlug.value = slug;
   activeBranch.value = `article/${slug}`;
@@ -259,16 +299,29 @@ async function selectArticle(slug: string) {
   }
 }
 
-function handleCreateNew(payload: { slug: string; title: string }) {
+function handleCreateNew(payload: {
+  slug: string;
+  title?: string;
+  description?: string;
+  date?: string;
+  location?: string;
+  tags?: [string?, string?];
+  bodyMarkdown?: string;
+}) {
+  closeMobileDrawer();
   window.clearTimeout(localSaveTimer);
-  const existingRemote = articles.value.find((item) => item.slug === payload.slug);
+  const normalizedSlug = slugifyInput(payload.slug);
+  if (!normalizedSlug) {
+    throw new Error("半角英数字とハイフンでスラッグを指定してください。");
+  }
+  const existingRemote = articles.value.find((item) => item.slug === normalizedSlug);
   if (existingRemote) {
     void selectArticle(existingRemote.slug);
-    return;
+    return { slug: existingRemote.slug, branch: `article/${existingRemote.slug}` };
   }
 
-  activeSlug.value = payload.slug;
-  activeBranch.value = `article/${payload.slug}`;
+  activeSlug.value = normalizedSlug;
+  activeBranch.value = `article/${normalizedSlug}`;
   hasDraftBranch.value = false;
   publishedOnDefault.value = false;
   commits.value = [];
@@ -278,18 +331,26 @@ function handleCreateNew(payload: { slug: string; title: string }) {
   lastCommitResult.value = null;
   statusBanner.value = null;
 
-  frontmatter.value = createDefaultFrontmatter(payload.title);
-  bodyMarkdown.value = "";
+  const baseFrontmatter = createDefaultFrontmatter(payload.title || "");
+  frontmatter.value = {
+    ...baseFrontmatter,
+    ...(payload.description !== undefined ? { description: payload.description } : {}),
+    ...(payload.date !== undefined ? { date: payload.date } : {}),
+    ...(payload.location !== undefined ? { location: payload.location } : {}),
+    ...(payload.tags !== undefined ? { tags: payload.tags } : {}),
+  };
+  bodyMarkdown.value = payload.bodyMarkdown ?? "";
 
   const now = new Date().toISOString();
   saveLocalDraft({
-    slug: payload.slug,
+    slug: normalizedSlug,
     markdown: serializedMarkdown.value,
     updatedAt: now,
     remoteMarkdown: null,
   });
   lastLocalSavedAt.value = now;
   refreshLocalDrafts();
+  return { slug: normalizedSlug, branch: `article/${normalizedSlug}` };
 }
 
 function revertToRemote() {
@@ -298,6 +359,7 @@ function revertToRemote() {
   clearLocalDraft(activeSlug.value);
   lastLocalSavedAt.value = null;
   refreshLocalDrafts();
+  optionsPopoverRef.value?.hidePopover?.();
   statusBanner.value = {
     kind: "info",
     text: "ローカルの変更を取り消し、GitHubの最新内容に戻しました。",
@@ -315,7 +377,6 @@ async function previewAiCommitMessage() {
       model: selectedLlmModel.value,
     });
     customCommitMessage.value = result.message;
-    showCommitOptions.value = true;
     statusBanner.value = {
       kind: "info",
       text:
@@ -413,11 +474,83 @@ async function handleSubmitPr(payload: { title: string; body: string; draft: boo
   }
 }
 
+// Viewport-clamped fallback positioning for options popover when CSS position-area is unsupported
+function onOptionsToggle(event: Event) {
+  const toggleEvent = event as ToggleEvent;
+  const open = toggleEvent.newState === "open";
+  optionsOpen.value = open;
+  if (!open) return;
+
+  if (typeof CSS !== "undefined" && CSS.supports("position-area: block-end")) {
+    return;
+  }
+
+  const trigger = optionsTriggerRef.value;
+  const panel = optionsPopoverRef.value;
+  if (!trigger || !panel) return;
+
+  const rect = trigger.getBoundingClientRect();
+  const panelWidth = Math.min(336, window.innerWidth - 16);
+  const left = Math.max(8, Math.min(rect.right - panelWidth, window.innerWidth - panelWidth - 8));
+  const top = Math.min(rect.bottom + 6, window.innerHeight - 120);
+  panel.style.left = `${left}px`;
+  panel.style.top = `${top}px`;
+}
+
+// Mobile Navigation Drawer (Modern Web Guidance scroll-snap + IntersectionObserver)
+async function openMobileDrawer() {
+  const drawer = mobileDrawerRef.value;
+  const scroller = mobileScrollerRef.value;
+  if (!drawer || !scroller || drawer.open) return;
+
+  drawer.showModal();
+  if (typeof CSS === "undefined" || !CSS.supports("scroll-initial-target", "nearest")) {
+    scroller.scrollTo({ left: scroller.offsetWidth, behavior: "instant" });
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+  }
+  scroller.scrollTo({ left: 0, behavior: "auto" });
+}
+
+function closeMobileDrawer() {
+  const drawer = mobileDrawerRef.value;
+  const scroller = mobileScrollerRef.value;
+  if (!drawer || !scroller || !drawer.open) return;
+  scroller.scrollTo({ left: scroller.offsetWidth, behavior: "auto" });
+}
+
+function onMobileDrawerClick(event: MouseEvent) {
+  const sheet = mobileSheetRef.value;
+  if (!sheet || !sheet.contains(event.target as Node)) {
+    closeMobileDrawer();
+  }
+}
+
+function onMobileDrawerCancel(event: Event) {
+  if (event.cancelable) {
+    event.preventDefault();
+    closeMobileDrawer();
+  }
+}
+
 function onGlobalKeyDown(event: KeyboardEvent) {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
     if (!activeSlug.value) return;
     event.preventDefault();
     void handleSaveDraftToGitHub();
+    return;
+  }
+
+  if ((event.metaKey || event.ctrlKey) && event.key === "\\") {
+    event.preventDefault();
+    if (window.matchMedia("(min-width: 1024px)").matches) {
+      sidebarCollapsed.value = !sidebarCollapsed.value;
+    } else if (mobileDrawerOpen.value) {
+      closeMobileDrawer();
+    } else {
+      void openMobileDrawer();
+    }
   }
 }
 
@@ -434,8 +567,14 @@ function formatShortTime(iso: string): string {
   }
 }
 
+function dismissToast() {
+  statusBanner.value = null;
+  lastCommitResult.value = null;
+}
+
 onMounted(async () => {
   window.addEventListener("keydown", onGlobalKeyDown);
+
   try {
     const savedModel = window.localStorage.getItem(MODEL_STORAGE_KEY)?.trim();
     if (savedModel) {
@@ -446,9 +585,51 @@ onMounted(async () => {
         customModelInput.value = savedModel;
       }
     }
+    if (window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1") {
+      sidebarCollapsed.value = true;
+    }
+    if (window.localStorage.getItem(FULL_WIDTH_STORAGE_KEY) === "1") {
+      fullWidth.value = true;
+    }
+    if (window.localStorage.getItem(SHOW_PROPS_STORAGE_KEY) === "0") {
+      showProperties.value = false;
+    }
   } catch {
     // Ignore storage errors cleanly
   }
+
+  // Setup Mobile Drawer IntersectionObserver & backdrop fallback
+  const drawer = mobileDrawerRef.value;
+  const scroller = mobileScrollerRef.value;
+  const sheet = mobileSheetRef.value;
+  if (drawer && scroller && sheet) {
+    const visibleThreshold = 1 / Math.max(window.innerWidth, 320);
+    drawerObserver = new IntersectionObserver(
+      (entries) => {
+        const entry = entries.at(-1);
+        if (!entry) return;
+        if (entry.intersectionRatio < visibleThreshold) {
+          if (drawer.open) drawer.close();
+          mobileDrawerOpen.value = false;
+        } else if (entry.intersectionRatio >= 0.99) {
+          mobileDrawerOpen.value = true;
+        }
+      },
+      { root: drawer, threshold: [visibleThreshold, 0.99] },
+    );
+    drawerObserver.observe(sheet);
+
+    if (typeof CSS === "undefined" || !CSS.supports("animation-timeline: scroll()")) {
+      const onScroll = () => {
+        if (!sheet.offsetWidth) return;
+        const ratio = Math.max(0, Math.min(1, 1 - scroller.scrollLeft / sheet.offsetWidth));
+        drawer.style.setProperty("--drawer-backdrop", String(ratio));
+      };
+      scroller.addEventListener("scroll", onScroll, { passive: true });
+      cleanupDrawerScrollFallback = () => scroller.removeEventListener("scroll", onScroll);
+    }
+  }
+
   refreshLocalDrafts();
   await loadArticlesList();
   const firstDraft = localDrafts.value[0]?.slug || articles.value[0]?.slug;
@@ -460,168 +641,332 @@ onMounted(async () => {
 onUnmounted(() => {
   window.clearTimeout(localSaveTimer);
   window.removeEventListener("keydown", onGlobalKeyDown);
+  drawerObserver?.disconnect();
+  cleanupDrawerScrollFallback?.();
 });
 </script>
 
 <template>
-  <div class="grid grid-cols-1 items-start gap-6 lg:grid-cols-[17rem_minmax(0,1fr)]">
-    <ArticleSidebar
-      :articles="articles"
-      :local-drafts="localDrafts"
-      :active-slug="activeSlug"
-      :loading="loadingList"
-      @select="selectArticle"
-      @create-new="newArticleDialogRef?.open()"
-      @refresh="loadArticlesList"
-    />
-
-    <main class="flex min-w-0 flex-col gap-4">
-      <div
-        v-if="!activeSlug"
-        class="flex min-h-96 flex-col items-center justify-center gap-4 rounded-xl border border-black/45 bg-white p-8 text-center [corner-shape:superellipse(2)] dark:border-white/42 dark:bg-zinc-950"
-      >
-        <p class="text-sm text-zinc-600 dark:text-zinc-300">
-          左の一覧から記事を選ぶか、新しい記事を作成して執筆を始めましょう。
-        </p>
-        <button
-          type="button"
-          class="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border border-zinc-900 bg-zinc-900 px-5 text-sm font-medium text-white hover:bg-zinc-800 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-200"
-          @click="newArticleDialogRef?.open()"
-        >
-          <FilePlus2 class="size-4" aria-hidden="true" />
-          <span>新しい記事を作成</span>
-        </button>
+  <div class="flex min-h-dvh w-full bg-white text-zinc-950 dark:bg-zinc-950 dark:text-zinc-100">
+    <!-- Desktop Collapsible Notion Sidebar -->
+    <div
+      :class="[
+        'hidden shrink-0 border-r border-zinc-200/80 transition-[width] duration-200 lg:block dark:border-zinc-800/80',
+        sidebarCollapsed ? 'w-0 overflow-hidden border-r-0' : 'w-64',
+      ]"
+    >
+      <div class="sticky top-0 h-dvh w-64">
+        <ArticleSidebar
+          :articles="articles"
+          :local-drafts="localDrafts"
+          :active-slug="activeSlug"
+          :loading="loadingList"
+          :user="user"
+          :config="config"
+          :logging-out="loggingOut"
+          @select="selectArticle"
+          @create-new="newArticleDialogRef?.open()"
+          @refresh="loadArticlesList"
+          @collapse="sidebarCollapsed = true"
+          @logout="emit('logout')"
+        />
       </div>
+    </div>
 
-      <template v-else>
-        <!-- Top Action & Git Status Bar -->
-        <section
-          aria-label="ブランチと保存操作"
-          class="flex flex-col gap-3 rounded-xl border border-black/45 bg-white p-4 [corner-shape:superellipse(2)] dark:border-white/42 dark:bg-zinc-950"
-        >
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <div class="flex flex-wrap items-center gap-2 text-xs">
-              <span
-                class="inline-flex items-center gap-1.5 rounded-full border border-zinc-400 px-2.5 py-1 font-mono text-zinc-800 dark:border-zinc-700 dark:text-zinc-200"
+    <!-- Mobile Navigation Drawer (<dialog> with scroll-snap) -->
+    <dialog
+      ref="mobileDrawerRef"
+      aria-label="記事一覧ドロワー"
+      class="notion-mobile-drawer lg:hidden"
+      @click="onMobileDrawerClick"
+      @cancel="onMobileDrawerCancel"
+    >
+      <div ref="mobileScrollerRef" class="notion-drawer-scroller">
+        <div ref="mobileSheetRef" class="notion-drawer-sheet">
+          <ArticleSidebar
+            :articles="articles"
+            :local-drafts="localDrafts"
+            :active-slug="activeSlug"
+            :loading="loadingList"
+            :user="user"
+            :config="config"
+            :logging-out="loggingOut"
+            :is-drawer="true"
+            @select="selectArticle"
+            @create-new="
+              () => {
+                closeMobileDrawer();
+                newArticleDialogRef?.open();
+              }
+            "
+            @refresh="loadArticlesList"
+            @collapse="closeMobileDrawer"
+            @logout="emit('logout')"
+          />
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Main Editor Pane -->
+    <div class="flex min-w-0 flex-1 flex-col">
+      <!-- Slim Sticky Notion Topbar -->
+      <header
+        class="sticky top-0 z-30 flex h-11 shrink-0 items-center justify-between gap-2 bg-white/85 px-3 backdrop-blur-md dark:bg-zinc-950/85"
+      >
+        <div class="flex min-w-0 items-center gap-1.5">
+          <!-- Mobile drawer trigger -->
+          <button
+            type="button"
+            aria-label="サイドバーを開く"
+            :aria-expanded="mobileDrawerOpen ? 'true' : 'false'"
+            class="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 lg:hidden dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+            @click="openMobileDrawer"
+          >
+            <PanelLeft class="size-4" aria-hidden="true" />
+          </button>
+
+          <!-- Desktop sidebar expand trigger when collapsed -->
+          <button
+            v-if="sidebarCollapsed"
+            type="button"
+            aria-label="サイドバーを開く"
+            title="サイドバーを開く (Cmd/Ctrl + \)"
+            class="hidden size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 lg:inline-flex dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+            @click="sidebarCollapsed = false"
+          >
+            <PanelLeft class="size-4" aria-hidden="true" />
+          </button>
+
+          <!-- Breadcrumb -->
+          <div v-if="activeSlug" class="flex min-w-0 items-center gap-1.5 text-xs">
+            <span class="hidden text-zinc-400 sm:inline dark:text-zinc-500">articles</span>
+            <span class="hidden text-zinc-300 sm:inline dark:text-zinc-700">/</span>
+            <span
+              class="max-w-44 truncate font-medium text-zinc-800 sm:max-w-64 dark:text-zinc-200"
+            >
+              {{ frontmatter.title || activeSlug }}
+            </span>
+
+            <span
+              v-if="isDirtyComparedToRemote"
+              :title="
+                lastLocalSavedAt
+                  ? `ローカル自動保存: ${formatShortTime(lastLocalSavedAt)}`
+                  : '未コミットの変更あり'
+              "
+              class="ml-1 inline-flex shrink-0 items-center gap-1 rounded-full bg-zinc-100 px-2 py-0.5 text-[0.6875rem] text-zinc-600 dark:bg-zinc-900 dark:text-zinc-400"
+            >
+              <span class="size-1.5 rounded-full bg-emerald-500" aria-hidden="true"></span>
+              <span class="hidden sm:inline">未コミット</span>
+            </span>
+            <span
+              v-else
+              class="ml-1 hidden shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[0.6875rem] text-zinc-400 sm:inline-flex dark:text-zinc-500"
+            >
+              <Check class="size-3" aria-hidden="true" />
+              <span>同期済み</span>
+            </span>
+          </div>
+          <span v-else class="text-xs text-zinc-400 dark:text-zinc-500">editor.log.</span>
+        </div>
+
+        <!-- Right Topbar Controls -->
+        <div v-if="activeSlug" class="flex shrink-0 items-center gap-1.5">
+          <!-- Mode Segmented Switch -->
+          <div
+            role="group"
+            aria-label="編集モード"
+            class="inline-flex rounded-md bg-zinc-100/90 p-0.5 text-xs dark:bg-zinc-900"
+          >
+            <button
+              type="button"
+              :aria-pressed="editorMode === 'visual' ? 'true' : 'false'"
+              :class="[
+                'inline-flex h-6 cursor-pointer items-center gap-1 rounded-sm px-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2',
+                editorMode === 'visual'
+                  ? 'bg-white font-medium text-zinc-950 shadow-2xs dark:bg-zinc-800 dark:text-zinc-50'
+                  : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200',
+              ]"
+              @click="editorMode = 'visual'"
+            >
+              <Eye class="size-3" aria-hidden="true" />
+              <span class="hidden sm:inline">Visual</span>
+            </button>
+            <button
+              type="button"
+              :aria-pressed="editorMode === 'markdown' ? 'true' : 'false'"
+              :class="[
+                'inline-flex h-6 cursor-pointer items-center gap-1 rounded-sm px-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2',
+                editorMode === 'markdown'
+                  ? 'bg-white font-medium text-zinc-950 shadow-2xs dark:bg-zinc-800 dark:text-zinc-50'
+                  : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200',
+              ]"
+              @click="editorMode = 'markdown'"
+            >
+              <Code2 class="size-3" aria-hidden="true" />
+              <span class="hidden sm:inline">MD</span>
+            </button>
+          </div>
+
+          <!-- Save to GitHub -->
+          <button
+            type="button"
+            :disabled="savingDraft || loadingArticle"
+            title="GitHubへコミット (Cmd/Ctrl + S)"
+            class="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md bg-zinc-900 px-2.5 text-xs font-medium text-white transition-colors hover:bg-zinc-800 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-200"
+            @click="handleSaveDraftToGitHub"
+          >
+            <Save class="size-3.5" aria-hidden="true" />
+            <span>{{ savingDraft ? "保存中…" : "下書き保存" }}</span>
+          </button>
+
+          <!-- PR Button -->
+          <button
+            type="button"
+            :disabled="!hasDraftBranch || savingDraft"
+            :title="
+              hasDraftBranch
+                ? 'このブランチからPull Requestを作成・更新'
+                : '先に「下書き保存」でブランチを作成してください'
+            "
+            class="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md px-2 text-xs text-zinc-700 transition-colors hover:bg-zinc-100 hover:text-zinc-950 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-40 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-50"
+            @click="openPrModal"
+          >
+            <GitPullRequest class="size-3.5" aria-hidden="true" />
+            <span class="hidden sm:inline">
+              {{ activePr ? `PR #${activePr.number}` : "PR" }}
+            </span>
+          </button>
+
+          <!-- More Options Popover Trigger (Popover API + CSS Anchor Positioning) -->
+          <button
+            ref="optionsTriggerRef"
+            type="button"
+            :popovertarget="optionsPopoverId"
+            :aria-expanded="optionsOpen ? 'true' : 'false'"
+            aria-label="ページ設定とGitオプション"
+            title="ページ設定・AIコミット・履歴"
+            class="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950 focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+          >
+            <MoreHorizontal class="size-4" aria-hidden="true" />
+          </button>
+
+          <!-- Page & Git Options Popover Panel -->
+          <div
+            :id="optionsPopoverId"
+            ref="optionsPopoverRef"
+            popover="auto"
+            class="notion-options-popover w-[min(21rem,calc(100vw-1rem))] rounded-xl border border-zinc-200 bg-white p-3 text-xs text-zinc-800 shadow-2xl dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200"
+            @toggle="onOptionsToggle"
+          >
+            <!-- Page Display Preferences -->
+            <div class="flex flex-col gap-1 pb-2.5">
+              <p
+                class="px-1.5 py-0.5 text-[0.6875rem] font-medium text-zinc-400 dark:text-zinc-500"
               >
-                <GitBranch class="size-3.5" aria-hidden="true" />
-                <span>{{ activeBranchDisplay }}</span>
-                <span v-if="!hasDraftBranch" class="text-[0.65rem] text-zinc-500">
-                  （保存時に作成）
+                ページ表示
+              </p>
+              <button
+                type="button"
+                role="switch"
+                :aria-checked="fullWidth ? 'true' : 'false'"
+                class="flex w-full cursor-pointer items-center justify-between rounded-md px-1.5 py-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                @click="fullWidth = !fullWidth"
+              >
+                <span>幅広ページ</span>
+                <span
+                  :class="[
+                    'inline-flex h-4 w-7 items-center rounded-full p-0.5 transition-colors',
+                    fullWidth ? 'bg-zinc-900 dark:bg-zinc-100' : 'bg-zinc-300 dark:bg-zinc-700',
+                  ]"
+                >
+                  <span
+                    :class="[
+                      'size-3 rounded-full bg-white transition-transform dark:bg-zinc-950',
+                      fullWidth ? 'translate-x-3' : 'translate-x-0',
+                    ]"
+                  ></span>
                 </span>
-              </span>
+              </button>
 
-              <span
-                v-if="isDirtyComparedToRemote"
-                class="inline-flex items-center gap-1.5 rounded-full bg-zinc-100 px-2.5 py-1 text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+              <button
+                type="button"
+                role="switch"
+                :aria-checked="showProperties ? 'true' : 'false'"
+                class="flex w-full cursor-pointer items-center justify-between rounded-md px-1.5 py-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                @click="showProperties = !showProperties"
               >
-                <span class="size-2 rounded-full bg-emerald-500" aria-hidden="true"></span>
-                <span>
-                  ローカル保存済み{{
-                    lastLocalSavedAt ? ` (${formatShortTime(lastLocalSavedAt)})` : ""
-                  }}
+                <span>ページプロパティを表示</span>
+                <span
+                  :class="[
+                    'inline-flex h-4 w-7 items-center rounded-full p-0.5 transition-colors',
+                    showProperties
+                      ? 'bg-zinc-900 dark:bg-zinc-100'
+                      : 'bg-zinc-300 dark:bg-zinc-700',
+                  ]"
+                >
+                  <span
+                    :class="[
+                      'size-3 rounded-full bg-white transition-transform dark:bg-zinc-950',
+                      showProperties ? 'translate-x-3' : 'translate-x-0',
+                    ]"
+                  ></span>
                 </span>
-              </span>
-              <span
-                v-else
-                class="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2.5 py-1 text-zinc-600 dark:bg-zinc-900 dark:text-zinc-400"
-              >
-                <Check class="size-3.5" aria-hidden="true" />
-                <span>GitHub同期済み</span>
-              </span>
-
-              <span lang="en" class="text-zinc-500 tabular-nums dark:text-zinc-400">
-                {{ minutesToRead }} min to read
-              </span>
+              </button>
             </div>
 
-            <div class="flex flex-wrap items-center gap-2">
-              <div
-                role="group"
-                aria-label="編集モード"
-                class="inline-flex rounded-full border border-zinc-400 p-0.5 text-xs dark:border-zinc-700"
-              >
-                <button
-                  type="button"
-                  :aria-pressed="editorMode === 'visual' ? 'true' : 'false'"
-                  :class="[
-                    'inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2',
-                    editorMode === 'visual'
-                      ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950'
-                      : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100',
-                  ]"
-                  @click="editorMode = 'visual'"
+            <!-- Branch & Stats -->
+            <div class="flex flex-col gap-1.5 border-t border-zinc-200 py-2.5 dark:border-zinc-800">
+              <div class="flex items-center justify-between gap-2 px-1.5">
+                <span
+                  class="inline-flex min-w-0 items-center gap-1.5 text-zinc-500 dark:text-zinc-400"
                 >
-                  <Eye class="size-3.5" aria-hidden="true" />
-                  <span>ビジュアル</span>
-                </button>
-                <button
-                  type="button"
-                  :aria-pressed="editorMode === 'markdown' ? 'true' : 'false'"
-                  :class="[
-                    'inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2',
-                    editorMode === 'markdown'
-                      ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950'
-                      : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100',
-                  ]"
-                  @click="editorMode = 'markdown'"
-                >
-                  <Code2 class="size-3.5" aria-hidden="true" />
-                  <span>Markdown</span>
-                </button>
+                  <GitBranch class="size-3.5 shrink-0" aria-hidden="true" />
+                  <code class="truncate font-mono text-[0.7rem] text-zinc-800 dark:text-zinc-200">
+                    {{ activeBranchDisplay }}
+                  </code>
+                </span>
+                <span lang="en" class="shrink-0 text-[0.7rem] text-zinc-500 tabular-nums">
+                  {{ minutesToRead }} min read
+                </span>
               </div>
 
               <button
                 v-if="isDirtyComparedToRemote && remoteMarkdown !== null"
                 type="button"
-                title="ローカル変更を取り消してGitHubの内容に戻す"
-                class="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border border-zinc-400 px-3 py-1 text-xs text-zinc-700 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                class="flex w-full cursor-pointer items-center gap-2 rounded-md px-1.5 py-1.5 text-left text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/50"
                 @click="revertToRemote"
               >
                 <RotateCcw class="size-3.5" aria-hidden="true" />
-                <span>戻す</span>
-              </button>
-
-              <button
-                type="button"
-                :disabled="savingDraft || loadingArticle"
-                class="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border border-zinc-900 bg-zinc-900 px-4 py-1 text-xs font-medium text-white hover:bg-zinc-800 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-200"
-                @click="handleSaveDraftToGitHub"
-              >
-                <Save class="size-3.5" aria-hidden="true" />
-                <span>{{ savingDraft ? "AIメッセージ生成 & コミット中…" : "下書き保存" }}</span>
-              </button>
-
-              <button
-                type="button"
-                :disabled="!hasDraftBranch || savingDraft"
-                :title="
-                  hasDraftBranch
-                    ? 'このブランチからPull Requestを作成・更新'
-                    : '先に「下書き保存」でブランチを作成してください'
-                "
-                class="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border border-zinc-500 px-3.5 py-1 text-xs text-zinc-900 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11 dark:border-zinc-500 dark:text-zinc-100 dark:hover:bg-zinc-800"
-                @click="openPrModal"
-              >
-                <GitPullRequest class="size-3.5" aria-hidden="true" />
-                <span>{{ activePr ? `PR #${activePr.number}` : "PRを作成" }}</span>
+                <span>ローカル変更を取り消してGitHubに戻す</span>
               </button>
             </div>
-          </div>
 
-          <!-- AI Commit Message Model Selector & Preview / Override -->
-          <div
-            class="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200 pt-2.5 text-xs dark:border-zinc-800"
-          >
-            <div class="flex flex-wrap items-center gap-2 text-zinc-600 dark:text-zinc-400">
-              <Sparkles class="size-3.5 shrink-0" aria-hidden="true" />
-              <span>コミット生成 ({{ config.llmProvider }}):</span>
+            <!-- AI Commit Message Settings -->
+            <div class="flex flex-col gap-2 border-t border-zinc-200 py-2.5 dark:border-zinc-800">
+              <div class="flex items-center justify-between gap-2 px-1">
+                <span
+                  class="inline-flex items-center gap-1.5 font-medium text-zinc-600 dark:text-zinc-300"
+                >
+                  <Sparkles class="size-3.5" aria-hidden="true" />
+                  <span>AIコミット ({{ config.llmProvider }})</span>
+                </span>
+                <button
+                  type="button"
+                  :disabled="generatingMessage"
+                  class="cursor-pointer text-[0.7rem] underline underline-offset-4 hover:opacity-75 disabled:opacity-50"
+                  @click="previewAiCommitMessage"
+                >
+                  {{ generatingMessage ? "生成中…" : "下見する" }}
+                </button>
+              </div>
+
               <template v-if="config.llmConfigured">
                 <label class="sr-only" for="commit-llm-model">コミット生成モデル</label>
                 <select
                   id="commit-llm-model"
                   v-model="selectedModelOption"
-                  class="min-h-7 rounded-full border border-zinc-300 bg-transparent px-2.5 py-0.5 font-mono text-xs text-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                  class="h-8 w-full rounded-md border border-zinc-300 bg-transparent px-2 font-mono text-xs text-zinc-900 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
                 >
                   <option v-for="model in availableModels" :key="model" :value="model">
                     {{ model }}
@@ -634,202 +979,175 @@ onUnmounted(() => {
                   type="text"
                   aria-label="カスタムモデルID"
                   placeholder="モデルIDを入力"
-                  class="min-h-7 w-44 rounded-full border border-zinc-300 bg-transparent px-2.5 py-0.5 font-mono text-xs text-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-zinc-700 dark:text-zinc-100"
+                  class="h-8 w-full rounded-md border border-zinc-300 bg-transparent px-2 font-mono text-xs text-zinc-900 focus:outline-none dark:border-zinc-700 dark:text-zinc-100"
                 />
               </template>
-              <strong v-else class="font-medium text-zinc-900 dark:text-zinc-100">
+              <p v-else class="px-1 text-[0.7rem] text-zinc-500">
                 フォールバック（LLM_API_KEY未設定）
-              </strong>
+              </p>
+
+              <label class="flex flex-col gap-1 px-0.5">
+                <span class="text-[0.6875rem] text-zinc-500 dark:text-zinc-400">
+                  コミットメッセージ手動上書き（空欄 = AI自動）
+                </span>
+                <input
+                  id="commit-message-override"
+                  v-model="customCommitMessage"
+                  type="text"
+                  placeholder="空欄 = 保存時にAIが自動作成"
+                  class="h-8 w-full rounded-md border border-zinc-300 bg-transparent px-2 font-mono text-xs text-zinc-900 focus:outline-none dark:border-zinc-700 dark:text-zinc-100"
+                />
+              </label>
             </div>
-            <div class="flex items-center gap-2">
-              <button
-                type="button"
-                :disabled="generatingMessage"
-                class="cursor-pointer text-xs underline underline-offset-4 hover:opacity-75 disabled:opacity-50"
-                @click="previewAiCommitMessage"
+
+            <!-- Commit History -->
+            <div
+              v-if="commits.length"
+              class="flex flex-col gap-1.5 border-t border-zinc-200 pt-2.5 dark:border-zinc-800"
+            >
+              <p
+                class="inline-flex items-center gap-1.5 px-1 font-medium text-zinc-600 dark:text-zinc-300"
               >
-                {{ generatingMessage ? "生成中…" : "AIメッセージを下見" }}
-              </button>
-              <button
-                type="button"
-                class="cursor-pointer text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
-                @click="showCommitOptions = !showCommitOptions"
+                <History class="size-3.5" aria-hidden="true" />
+                <span>コミット履歴（{{ commits.length }}件）</span>
+              </p>
+              <ul
+                class="flex max-h-40 flex-col divide-y divide-zinc-100 overflow-y-auto px-1 dark:divide-zinc-800"
               >
-                {{ showCommitOptions ? "閉じる" : "手動指定" }}
-              </button>
+                <li
+                  v-for="commit in commits"
+                  :key="commit.sha"
+                  class="flex items-center justify-between gap-2 py-1.5"
+                >
+                  <span
+                    class="min-w-0 flex-1 truncate text-[0.7rem] text-zinc-700 dark:text-zinc-300"
+                  >
+                    {{ commit.message }}
+                  </span>
+                  <a
+                    :href="commit.url"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="shrink-0 font-mono text-[0.6875rem] text-zinc-500 underline underline-offset-2 hover:text-zinc-900 dark:hover:text-zinc-100"
+                  >
+                    {{ commit.shortSha }}
+                  </a>
+                </li>
+              </ul>
             </div>
           </div>
+        </div>
+      </header>
 
-          <div v-if="showCommitOptions" class="flex flex-col gap-1.5">
-            <label
-              for="commit-message-override"
-              class="text-[0.7rem] text-zinc-500 dark:text-zinc-400"
-            >
-              空欄のまま「下書き保存」するとAIが差分から自動生成します。任意のメッセージで上書きもできます。
-            </label>
-            <input
-              id="commit-message-override"
-              v-model="customCommitMessage"
-              type="text"
-              placeholder="空欄 = 保存時にAIが自動作成"
-              class="min-h-9 w-full rounded-lg border border-zinc-300 bg-transparent px-3 font-mono text-xs text-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-zinc-700 dark:text-zinc-100"
-            />
-          </div>
-
-          <!-- Status Banner & Last Commit Result -->
-          <div
-            v-if="statusBanner"
-            role="status"
-            aria-live="polite"
-            :class="[
-              'flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs',
-              statusBanner.kind === 'error'
-                ? 'border-red-500/40 bg-red-50/70 text-red-800 dark:border-red-400/35 dark:bg-red-950/40 dark:text-red-200'
-                : statusBanner.kind === 'success'
-                  ? 'border-emerald-500/40 bg-emerald-50/70 text-emerald-900 dark:border-emerald-400/35 dark:bg-emerald-950/35 dark:text-emerald-200'
-                  : 'border-zinc-300 bg-zinc-50 text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200',
-            ]"
-          >
-            <span>{{ statusBanner.text }}</span>
-            <a
-              v-if="activePr && statusBanner.kind === 'success'"
-              :href="activePr.url"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="inline-flex items-center gap-1 font-medium underline underline-offset-4"
-            >
-              <span>PR #{{ activePr.number }} を開く</span>
-              <ExternalLink class="size-3" aria-hidden="true" />
-            </a>
-          </div>
-
-          <div
-            v-if="lastCommitResult"
-            class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50/70 px-3 py-2 text-xs text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-300"
-          >
-            <span class="inline-flex min-w-0 items-center gap-1.5">
-              <GitCommitHorizontal class="size-3.5 shrink-0" aria-hidden="true" />
-              <code class="truncate font-mono">{{ lastCommitResult.commitMessage.message }}</code>
-            </span>
-            <a
-              :href="lastCommitResult.commitUrl"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="inline-flex shrink-0 items-center gap-1 font-mono text-[0.7rem] underline underline-offset-4"
-            >
-              <span>{{ lastCommitResult.commitSha.slice(0, 7) }}</span>
-              <ExternalLink class="size-3" aria-hidden="true" />
-            </a>
-          </div>
-        </section>
-
-        <!-- Frontmatter Metadata Bar -->
-        <section
-          aria-label="記事メタデータ"
-          class="grid grid-cols-1 gap-3 rounded-xl border border-zinc-300 bg-white p-4 sm:grid-cols-2 lg:grid-cols-4 dark:border-zinc-800 dark:bg-zinc-950"
-        >
-          <label class="flex flex-col gap-1 text-xs text-zinc-600 dark:text-zinc-400">
-            <span>日付</span>
-            <input
-              v-model="frontmatter.date"
-              type="date"
-              class="min-h-8 rounded-lg border border-zinc-300 bg-transparent px-2.5 text-xs text-zinc-900 tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-zinc-700 dark:text-zinc-100"
-            />
-          </label>
-          <label class="flex flex-col gap-1 text-xs text-zinc-600 dark:text-zinc-400">
-            <span>場所</span>
-            <input
-              v-model="frontmatter.location"
-              type="text"
-              placeholder="Tokyo"
-              class="min-h-8 rounded-lg border border-zinc-300 bg-transparent px-2.5 text-xs text-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-zinc-700 dark:text-zinc-100"
-            />
-          </label>
-          <label class="flex flex-col gap-1 text-xs text-zinc-600 dark:text-zinc-400">
-            <span>タグ 1</span>
-            <input
-              v-model="tag0"
-              type="text"
-              placeholder="notes"
-              class="min-h-8 rounded-lg border border-zinc-300 bg-transparent px-2.5 text-xs text-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-zinc-700 dark:text-zinc-100"
-            />
-          </label>
-          <label class="flex flex-col gap-1 text-xs text-zinc-600 dark:text-zinc-400">
-            <span>タグ 2</span>
-            <input
-              v-model="tag1"
-              type="text"
-              placeholder="web"
-              class="min-h-8 rounded-lg border border-zinc-300 bg-transparent px-2.5 text-xs text-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-zinc-700 dark:text-zinc-100"
-            />
-          </label>
-          <label
-            class="flex flex-col gap-1 text-xs text-zinc-600 sm:col-span-2 lg:col-span-4 dark:text-zinc-400"
-          >
-            <span>概要（description）</span>
-            <input
-              v-model="frontmatter.description"
-              type="text"
-              placeholder="記事の短い説明（OGP・一覧用）"
-              class="min-h-8 rounded-lg border border-zinc-300 bg-transparent px-2.5 text-xs text-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-zinc-700 dark:text-zinc-100"
-            />
-          </label>
-        </section>
-
-        <!-- Synchronized .void-md Hybrid Editor -->
+      <!-- Document Workspace Main Area -->
+      <main class="flex min-w-0 flex-1 flex-col">
         <div
-          v-if="loadingArticle"
-          class="h-96 animate-pulse rounded-xl bg-zinc-100 dark:bg-zinc-900"
-        ></div>
+          v-if="!activeSlug"
+          class="flex flex-1 flex-col items-center justify-center gap-4 px-6 py-24 text-center"
+        >
+          <p class="text-sm text-zinc-500 dark:text-zinc-400">
+            サイドバーからページを選ぶか、新しいページを作成して書き始めましょう。
+          </p>
+          <button
+            type="button"
+            class="inline-flex h-9 cursor-pointer items-center gap-2 rounded-md bg-zinc-900 px-4 text-xs font-medium text-white hover:bg-zinc-800 focus-visible:outline-2 focus-visible:outline-offset-2 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-200"
+            @click="newArticleDialogRef?.open()"
+          >
+            <SquarePen class="size-3.5" aria-hidden="true" />
+            <span>新規ページを作成</span>
+          </button>
+        </div>
+
+        <div
+          v-else-if="loadingArticle"
+          class="mx-auto w-full max-w-[49rem] space-y-5 px-6 pt-14 sm:px-14"
+        >
+          <div class="h-10 w-2/3 animate-pulse rounded-md bg-zinc-100 dark:bg-zinc-900"></div>
+          <div class="space-y-2">
+            <div
+              class="h-6 w-1/2 animate-pulse rounded-md bg-zinc-100/80 dark:bg-zinc-900/80"
+            ></div>
+            <div
+              class="h-6 w-2/5 animate-pulse rounded-md bg-zinc-100/80 dark:bg-zinc-900/80"
+            ></div>
+          </div>
+          <div
+            class="h-64 w-full animate-pulse rounded-md bg-zinc-100/60 dark:bg-zinc-900/60"
+          ></div>
+        </div>
+
         <RichMarkdownEditor
           v-else
-          v-model:title="frontmatter.title"
+          v-model:frontmatter="frontmatter"
           v-model:body-markdown="bodyMarkdown"
-          :slug="activeSlug || ''"
+          v-model:show-properties="showProperties"
+          :slug="activeSlug"
           :mode="editorMode"
+          :full-width="fullWidth"
         />
+      </main>
+    </div>
 
-        <!-- Commit History Panel -->
-        <details
-          v-if="commits.length"
-          class="rounded-xl border border-zinc-300 bg-white p-4 text-xs dark:border-zinc-800 dark:bg-zinc-950"
+    <!-- Floating Unobtrusive Status & Commit Toast -->
+    <div
+      v-if="statusBanner || lastCommitResult"
+      role="status"
+      aria-live="polite"
+      class="fixed right-4 bottom-4 z-40 flex max-w-sm flex-col gap-1.5 rounded-xl border border-zinc-200 bg-white/95 p-3 text-xs shadow-xl backdrop-blur-md dark:border-zinc-800 dark:bg-zinc-900/95"
+    >
+      <div class="flex items-start justify-between gap-3">
+        <span
+          :class="[
+            'leading-relaxed',
+            statusBanner?.kind === 'error'
+              ? 'text-red-700 dark:text-red-300'
+              : statusBanner?.kind === 'success'
+                ? 'text-emerald-800 dark:text-emerald-300'
+                : 'text-zinc-800 dark:text-zinc-200',
+          ]"
         >
-          <summary
-            class="flex cursor-pointer list-none items-center justify-between gap-2 font-medium text-zinc-800 select-none dark:text-zinc-200"
-          >
-            <span class="inline-flex items-center gap-1.5">
-              <History class="size-3.5" aria-hidden="true" />
-              <span>コミット履歴（{{ commits.length }}件）</span>
-            </span>
-            <span class="font-mono text-[0.7rem] text-zinc-500">
-              {{ hasDraftBranch ? activeBranchDisplay : config.defaultBranch }}
-            </span>
-          </summary>
-          <ul class="mt-3 divide-y divide-zinc-200 dark:divide-zinc-800">
-            <li
-              v-for="commit in commits"
-              :key="commit.sha"
-              class="flex flex-wrap items-center justify-between gap-2 py-2"
-            >
-              <span class="min-w-0 flex-1 truncate text-zinc-800 dark:text-zinc-200">
-                {{ commit.message }}
-              </span>
-              <span class="flex shrink-0 items-center gap-2 text-zinc-500 tabular-nums">
-                <span>{{ formatShortTime(commit.date) }}</span>
-                <a
-                  :href="commit.url"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="font-mono underline underline-offset-4 hover:text-zinc-900 dark:hover:text-zinc-100"
-                >
-                  {{ commit.shortSha }}
-                </a>
-              </span>
-            </li>
-          </ul>
-        </details>
-      </template>
-    </main>
+          {{ statusBanner?.text }}
+        </span>
+        <button
+          type="button"
+          aria-label="通知を閉じる"
+          class="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+          @click="dismissToast"
+        >
+          <X class="size-3.5" aria-hidden="true" />
+        </button>
+      </div>
+
+      <div
+        v-if="lastCommitResult"
+        class="flex items-center justify-between gap-2 border-t border-zinc-200/80 pt-1.5 text-[0.7rem] text-zinc-600 dark:border-zinc-800 dark:text-zinc-400"
+      >
+        <span class="inline-flex min-w-0 items-center gap-1">
+          <GitCommitHorizontal class="size-3 shrink-0" aria-hidden="true" />
+          <code class="truncate font-mono">{{ lastCommitResult.commitMessage.message }}</code>
+        </span>
+        <a
+          :href="lastCommitResult.commitUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="inline-flex shrink-0 items-center gap-0.5 font-mono underline underline-offset-2"
+        >
+          <span>{{ lastCommitResult.commitSha.slice(0, 7) }}</span>
+          <ExternalLink class="size-2.5" aria-hidden="true" />
+        </a>
+      </div>
+
+      <a
+        v-if="activePr && statusBanner?.kind === 'success'"
+        :href="activePr.url"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="inline-flex items-center gap-1 self-start font-medium text-zinc-900 underline underline-offset-4 dark:text-zinc-100"
+      >
+        <span>PR #{{ activePr.number }} を開く</span>
+        <ExternalLink class="size-3" aria-hidden="true" />
+      </a>
+    </div>
   </div>
 
   <NewArticleDialog

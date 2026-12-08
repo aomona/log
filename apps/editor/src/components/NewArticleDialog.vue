@@ -60,9 +60,9 @@ defineExpose({ open, close });
     ref="dialogRef"
     :aria-labelledby="titleId"
     closedby="any"
-    class="m-auto w-[min(30rem,calc(100vw-2rem))] rounded-xl border border-black/45 bg-white p-6 text-zinc-950 [corner-shape:superellipse(2)] dark:border-white/42 dark:bg-zinc-950 dark:text-zinc-100"
+    class="m-auto w-[min(30rem,calc(100vw-2rem))] rounded-xl border border-zinc-200 bg-white p-6 text-zinc-950 shadow-2xl dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100"
   >
-    <h1 :id="titleId" class="text-lg font-medium">新しい記事を作成</h1>
+    <h1 :id="titleId" class="text-base font-semibold">新しいページを作成</h1>
     <p class="mt-1 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
       下書き保存時に自動で
       <code class="font-mono">article/&lt;slug&gt;</code>
@@ -108,14 +108,14 @@ defineExpose({ open, close });
       <div class="mt-2 flex justify-end gap-2">
         <button
           type="button"
-          class="min-h-9 cursor-pointer rounded-full border border-zinc-400 px-4 text-sm text-zinc-800 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-zinc-600 dark:text-zinc-200 dark:hover:bg-zinc-800"
+          class="min-h-8 cursor-pointer rounded-md border border-zinc-300 px-3.5 text-xs text-zinc-700 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
           @click="close"
         >
           キャンセル
         </button>
         <button
           type="submit"
-          class="min-h-9 cursor-pointer rounded-full border border-zinc-900 bg-zinc-900 px-4 text-sm font-medium text-white hover:bg-zinc-800 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-200"
+          class="min-h-8 cursor-pointer rounded-md bg-zinc-900 px-3.5 text-xs font-medium text-white hover:bg-zinc-800 focus-visible:outline-2 focus-visible:outline-offset-2 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-200"
         >
           作成して書き始める
         </button>

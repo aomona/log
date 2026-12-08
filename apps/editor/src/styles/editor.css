@@ -4,19 +4,26 @@
 /* Editor-only surface refinements — never overrides .void-md typography tokens */
 .editor-surface .ProseMirror {
   outline: none;
-  min-height: 22rem;
+  min-height: 24rem;
 }
 
 .editor-surface .ProseMirror > :first-child {
   margin-top: 0;
 }
 
-.editor-surface .ProseMirror p.is-editor-empty:first-child::before {
+/* Notion-style contextual placeholder on the active empty block */
+.editor-surface .ProseMirror .is-empty::before {
   content: attr(data-placeholder);
-  color: var(--vmd-text-muted);
+  color: rgb(161 161 170 / 0.85);
   float: left;
   height: 0;
   pointer-events: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  .editor-surface .ProseMirror .is-empty::before {
+    color: rgb(113 113 122 / 0.8);
+  }
 }
 
 .editor-surface .ProseMirror ul[data-type="taskList"] {
@@ -34,6 +41,22 @@
   flex: 0 0 auto;
   margin-top: 0.25rem;
   user-select: none;
+}
+
+.editor-surface .ProseMirror ul[data-type="taskList"] li > label input[type="checkbox"] {
+  cursor: pointer;
+  accent-color: rgb(24 24 27);
+}
+
+@media (prefers-color-scheme: dark) {
+  .editor-surface .ProseMirror ul[data-type="taskList"] li > label input[type="checkbox"] {
+    accent-color: rgb(244 244 245);
+  }
+}
+
+.editor-surface .ProseMirror ul[data-type="taskList"] li[data-checked="true"] > div > p {
+  text-decoration: line-through;
+  opacity: 0.55;
 }
 
 .editor-surface .ProseMirror ul[data-type="taskList"] li > div {
@@ -78,13 +101,147 @@
   min-width: 4.5rem;
 }
 
+.editor-surface .ProseMirror img.ProseMirror-selectednode {
+  outline: 2px solid rgb(24 24 27);
+  outline-offset: 2px;
+  border-radius: 0.375rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  .editor-surface .ProseMirror img.ProseMirror-selectednode {
+    outline-color: rgb(244 244 245);
+  }
+}
+
+/* Native Popover (••• page/git options) with CSS Anchor Positioning + fallback */
+.notion-options-popover {
+  overscroll-behavior: contain;
+}
+
+@supports (position-area: block-end) {
+  .notion-options-popover {
+    inset: auto;
+    margin: 0;
+    margin-block-start: 0.375rem;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+  }
+}
+
+@supports not (position-area: block-end) {
+  .notion-options-popover {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .notion-options-popover {
+    opacity: 0;
+    transition:
+      opacity 120ms ease,
+      display 120ms ease,
+      overlay 120ms ease;
+    transition-behavior: allow-discrete;
+  }
+
+  .notion-options-popover:popover-open {
+    opacity: 1;
+    @starting-style {
+      opacity: 0;
+    }
+  }
+}
+
 /* Native <dialog> scroll containment (Modern Web Guidance) */
 dialog:modal {
   overscroll-behavior: contain;
 }
 
 dialog::backdrop {
-  background: rgb(0 0 0 / 0.45);
+  background: rgb(0 0 0 / 0.4);
   overflow: hidden;
   overscroll-behavior: contain;
+}
+
+/* Mobile Navigation Drawer (<dialog> with scroll-snap + scroll-driven backdrop) */
+.notion-mobile-drawer {
+  --drawer-width: min(18rem, 82dvw, 100dvw - 24px);
+  --drawer-backdrop: 0;
+  inset: 0;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  overflow: visible;
+}
+
+.notion-mobile-drawer::backdrop {
+  background: #000;
+  opacity: calc(var(--drawer-backdrop) * 0.45);
+}
+
+.notion-drawer-scroller {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--drawer-width) 100%;
+  overflow-x: scroll;
+  overscroll-behavior: none;
+  scrollbar-width: none;
+  scroll-snap-type: x mandatory;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .notion-drawer-scroller {
+    scroll-behavior: smooth;
+  }
+}
+
+.notion-drawer-scroller::after {
+  content: "";
+  scroll-snap-align: end;
+  scroll-initial-target: nearest;
+}
+
+.notion-drawer-sheet {
+  height: 100svh;
+  overflow-y: auto;
+  scroll-snap-align: start;
+  scrollbar-width: none;
+  box-shadow: 0 20px 50px rgb(0 0 0 / 0.25);
+}
+
+@supports (animation-timeline: scroll()) {
+  .notion-mobile-drawer {
+    timeline-scope: --notion-drawer-fade;
+    animation: notion-fade-drawer-backdrop linear both;
+    animation-timeline: --notion-drawer-fade;
+  }
+
+  .notion-drawer-scroller {
+    scroll-timeline: --notion-drawer-fade x;
+  }
+
+  @property --drawer-backdrop {
+    syntax: "<number>";
+    inherits: true;
+    initial-value: 0;
+  }
+
+  @keyframes notion-fade-drawer-backdrop {
+    0% {
+      --drawer-backdrop: 1;
+    }
+    100% {
+      --drawer-backdrop: 0;
+    }
+  }
 }
