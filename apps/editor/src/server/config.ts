@@ -2,9 +2,15 @@ import { env } from "void/env";
 import type { EditorConfigStatus, LlmProvider } from "@/types/editor";
 
 const DEFAULT_MODELS: Record<LlmProvider, string> = {
-  openai: "gpt-4o-mini",
+  openai: "gpt-6-lunanisite",
   anthropic: "claude-haiku-4-5",
   gemini: "gemini-2.5-flash",
+};
+
+const PRESET_MODELS: Record<LlmProvider, string[]> = {
+  openai: ["gpt-6-lunanisite", "gpt-5-mini", "gpt-4.1-mini", "gpt-4o-mini"],
+  anthropic: ["claude-haiku-4-5", "claude-sonnet-4-5"],
+  gemini: ["gemini-2.5-flash", "gemini-2.5-pro"],
 };
 
 const DEV_FALLBACK_SESSION_SECRET = "log-editor-dev-session-secret-not-for-production";
@@ -27,6 +33,7 @@ export interface EditorServerConfig {
   llmModel: string;
   llmBaseUrl: string;
   llmConfigured: boolean;
+  llmAvailableModels: string[];
 }
 
 export function getEditorConfig(): EditorServerConfig {
@@ -41,6 +48,7 @@ export function getEditorConfig(): EditorServerConfig {
     configuredSessionSecret || (import.meta.env.DEV ? DEV_FALLBACK_SESSION_SECRET : "");
   const llmApiKey = (env.LLM_API_KEY || "").trim();
   const llmModel = (env.LLM_MODEL || "").trim() || DEFAULT_MODELS[llmProvider];
+  const llmAvailableModels = Array.from(new Set([llmModel, ...PRESET_MODELS[llmProvider]]));
   const llmBaseUrl = (env.LLM_BASE_URL || "").trim().replace(/\/+$/, "");
 
   return {
@@ -61,6 +69,7 @@ export function getEditorConfig(): EditorServerConfig {
     llmModel,
     llmBaseUrl,
     llmConfigured: Boolean(llmApiKey),
+    llmAvailableModels,
   };
 }
 
@@ -71,6 +80,7 @@ export function toPublicConfigStatus(config: EditorServerConfig): EditorConfigSt
     llmConfigured: config.llmConfigured,
     llmProvider: config.llmProvider,
     llmModel: config.llmModel,
+    llmAvailableModels: config.llmAvailableModels,
     repoFullName: `${config.githubOwner}/${config.githubRepo}`,
     defaultBranch: config.githubDefaultBranch,
     articlesDir: config.githubArticlesDir,

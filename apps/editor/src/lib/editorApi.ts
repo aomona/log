@@ -30,7 +30,7 @@ export async function fetchArticleDetail(slug: string): Promise<ArticleDetail> {
 
 export async function saveArticleDraft(
   slug: string,
-  payload: { markdown: string; title: string; customCommitMessage?: string },
+  payload: { markdown: string; title: string; customCommitMessage?: string; model?: string },
 ): Promise<SaveDraftResponse> {
   const response = await fetch(`/api/articles/${encodeURIComponent(slug)}/draft`, {
     method: "POST",
@@ -43,7 +43,7 @@ export async function saveArticleDraft(
 
 export async function generateDraftCommitMessage(
   slug: string,
-  payload: { markdown: string; title: string },
+  payload: { markdown: string; title: string; model?: string },
 ): Promise<CommitMessageResult> {
   const response = await fetch(`/api/articles/${encodeURIComponent(slug)}/commit-message`, {
     method: "POST",

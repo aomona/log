@@ -182,4 +182,44 @@ describe("LLM commit message generation", () => {
     expect(failed.source).toBe("fallback");
     expect(failed.message).toBe("docs(winter-note): add 冬のメモ");
   });
+
+  it("retries OpenAI requests without optional sampling params on 400", async () => {
+    const input = {
+      slug: "night-walk",
+      title: "夜の散歩",
+      previousMarkdown: null,
+      nextMarkdown: "# 夜の散歩\n\n星が見えた。",
+      isNewArticle: true,
+    };
+
+    const calls: Array<Record<string, unknown>> = [];
+    const retryFetch = (async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      calls.push(body);
+      if (calls.length === 1) {
+        return new Response(JSON.stringify({ error: { message: "Unsupported parameter" } }), {
+          status: 400,
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: "docs(night-walk): 夜の散歩の下書きを追加" } }],
+        }),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+
+    const result = await generateCommitMessage(
+      input,
+      { provider: "openai", apiKey: "sk-test", model: "gpt-6-lunanisite" },
+      retryFetch,
+    );
+
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.model).toBe("gpt-6-lunanisite");
+    expect(calls[1]).not.toHaveProperty("temperature");
+    expect(result.source).toBe("llm");
+    expect(result.model).toBe("gpt-6-lunanisite");
+    expect(result.message).toBe("docs(night-walk): 夜の散歩の下書きを追加");
+  });
 });

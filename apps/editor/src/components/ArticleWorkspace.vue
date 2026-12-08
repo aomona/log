@@ -71,8 +71,13 @@ const frontmatter = ref<ArticleFrontmatterData>(createDefaultFrontmatter());
 const bodyMarkdown = ref("");
 const editorMode = ref<"visual" | "markdown">("visual");
 
+const CUSTOM_MODEL_OPTION = "__custom__";
+const MODEL_STORAGE_KEY = "log-editor:llm-model";
+
 const customCommitMessage = ref("");
 const showCommitOptions = ref(false);
+const selectedModelOption = ref(props.config.llmModel);
+const customModelInput = ref("");
 const lastCommitResult = ref<{
   commitMessage: CommitMessageResult;
   commitUrl: string;
@@ -103,6 +108,28 @@ const isDirtyComparedToRemote = computed(() => {
 const activeBranchDisplay = computed(() =>
   activeSlug.value ? `article/${activeSlug.value}` : props.config.defaultBranch,
 );
+
+const availableModels = computed(() =>
+  props.config.llmAvailableModels.length
+    ? props.config.llmAvailableModels
+    : [props.config.llmModel],
+);
+
+const selectedLlmModel = computed(() => {
+  if (selectedModelOption.value === CUSTOM_MODEL_OPTION) {
+    return customModelInput.value.trim() || props.config.llmModel;
+  }
+  return selectedModelOption.value || props.config.llmModel;
+});
+
+watch([selectedModelOption, customModelInput], () => {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(MODEL_STORAGE_KEY, selectedLlmModel.value);
+  } catch {
+    // Ignore storage errors cleanly
+  }
+});
 
 const tag0 = computed({
   get: () => frontmatter.value.tags[0] ?? "",
@@ -285,6 +312,7 @@ async function previewAiCommitMessage() {
     const result = await generateDraftCommitMessage(activeSlug.value, {
       markdown: serializedMarkdown.value,
       title: frontmatter.value.title,
+      model: selectedLlmModel.value,
     });
     customCommitMessage.value = result.message;
     showCommitOptions.value = true;
@@ -317,6 +345,7 @@ async function handleSaveDraftToGitHub() {
       markdown: markdownToCommit,
       title: frontmatter.value.title,
       customCommitMessage: customCommitMessage.value.trim() || undefined,
+      model: selectedLlmModel.value,
     });
 
     hasDraftBranch.value = true;
@@ -407,6 +436,19 @@ function formatShortTime(iso: string): string {
 
 onMounted(async () => {
   window.addEventListener("keydown", onGlobalKeyDown);
+  try {
+    const savedModel = window.localStorage.getItem(MODEL_STORAGE_KEY)?.trim();
+    if (savedModel) {
+      if (availableModels.value.includes(savedModel)) {
+        selectedModelOption.value = savedModel;
+      } else {
+        selectedModelOption.value = CUSTOM_MODEL_OPTION;
+        customModelInput.value = savedModel;
+      }
+    }
+  } catch {
+    // Ignore storage errors cleanly
+  }
   refreshLocalDrafts();
   await loadArticlesList();
   const firstDraft = localDrafts.value[0]?.slug || articles.value[0]?.slug;
@@ -567,22 +609,37 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <!-- Optional AI Commit Message Preview / Override -->
+          <!-- AI Commit Message Model Selector & Preview / Override -->
           <div
             class="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200 pt-2.5 text-xs dark:border-zinc-800"
           >
             <div class="flex flex-wrap items-center gap-2 text-zinc-600 dark:text-zinc-400">
               <Sparkles class="size-3.5 shrink-0" aria-hidden="true" />
-              <span>
-                コミットメッセージ自動生成:
-                <strong class="font-medium text-zinc-900 dark:text-zinc-100">
-                  {{
-                    config.llmConfigured
-                      ? `${config.llmProvider} (${config.llmModel})`
-                      : "フォールバック（LLM_API_KEY未設定）"
-                  }}
-                </strong>
-              </span>
+              <span>コミット生成 ({{ config.llmProvider }}):</span>
+              <template v-if="config.llmConfigured">
+                <label class="sr-only" for="commit-llm-model">コミット生成モデル</label>
+                <select
+                  id="commit-llm-model"
+                  v-model="selectedModelOption"
+                  class="min-h-7 rounded-full border border-zinc-300 bg-transparent px-2.5 py-0.5 font-mono text-xs text-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                >
+                  <option v-for="model in availableModels" :key="model" :value="model">
+                    {{ model }}
+                  </option>
+                  <option :value="CUSTOM_MODEL_OPTION">カスタムモデル…</option>
+                </select>
+                <input
+                  v-if="selectedModelOption === CUSTOM_MODEL_OPTION"
+                  v-model="customModelInput"
+                  type="text"
+                  aria-label="カスタムモデルID"
+                  placeholder="モデルIDを入力"
+                  class="min-h-7 w-44 rounded-full border border-zinc-300 bg-transparent px-2.5 py-0.5 font-mono text-xs text-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-zinc-700 dark:text-zinc-100"
+                />
+              </template>
+              <strong v-else class="font-medium text-zinc-900 dark:text-zinc-100">
+                フォールバック（LLM_API_KEY未設定）
+              </strong>
             </div>
             <div class="flex items-center gap-2">
               <button

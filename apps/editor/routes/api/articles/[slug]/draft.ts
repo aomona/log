@@ -15,10 +15,19 @@ import {
 } from "@/server/github";
 import type { CommitMessageResult, SaveDraftResponse } from "@/types/editor";
 
+const modelNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .regex(/^[A-Za-z0-9._:/-]+$/, "モデル名の形式が不正です。")
+  .optional();
+
 const draftPayloadSchema = z.object({
   markdown: z.string().min(1, "本文が空です。"),
   title: z.string().optional().default(""),
   customCommitMessage: z.string().trim().max(120).optional(),
+  model: modelNameSchema,
 });
 
 export const POST = defineHandler(async (c) => {
@@ -73,7 +82,7 @@ export const POST = defineHandler(async (c) => {
         {
           provider: auth.config.llmProvider,
           apiKey: auth.config.llmApiKey,
-          model: auth.config.llmModel,
+          model: parsedBody.model || auth.config.llmModel,
           baseUrl: auth.config.llmBaseUrl || undefined,
         },
       );

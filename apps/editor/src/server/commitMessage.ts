@@ -118,23 +118,36 @@ async function callOpenAiCompatible(
 ): Promise<string> {
   const baseUrl = (config.baseUrl || "https://api.openai.com/v1").replace(/\/+$/, "");
   const endpoint = baseUrl.endsWith("/chat/completions") ? baseUrl : `${baseUrl}/chat/completions`;
-  const response = await fetchImpl(endpoint, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${config.apiKey}`,
-      "Content-Type": "application/json",
-    },
-    signal: AbortSignal.timeout(12_000),
-    body: JSON.stringify({
-      model: config.model,
-      temperature: 0.2,
-      max_tokens: 80,
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: user },
-      ],
-    }),
+  const messages = [
+    { role: "system", content: system },
+    { role: "user", content: user },
+  ];
+
+  const requestWithBody = (body: Record<string, unknown>) =>
+    fetchImpl(endpoint, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${config.apiKey}`,
+        "Content-Type": "application/json",
+      },
+      signal: AbortSignal.timeout(12_000),
+      body: JSON.stringify(body),
+    });
+
+  let response = await requestWithBody({
+    model: config.model,
+    temperature: 0.2,
+    max_completion_tokens: 120,
+    messages,
   });
+
+  // Newer OpenAI models may reject temperature or older OpenAI-compatible gateways may reject max_completion_tokens.
+  if (response.status === 400) {
+    response = await requestWithBody({
+      model: config.model,
+      messages,
+    });
+  }
 
   if (!response.ok) {
     throw new Error(`OpenAI API error: ${response.status}`);

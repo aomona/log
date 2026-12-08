@@ -73,6 +73,7 @@ export interface EditorConfigStatus {
   llmConfigured: boolean;
   llmProvider: LlmProvider;
   llmModel: string;
+  llmAvailableModels: string[];
   repoFullName: string;
   defaultBranch: string;
   articlesDir: string;
