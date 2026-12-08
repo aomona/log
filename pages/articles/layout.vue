@@ -5,13 +5,5 @@
 </template>
 
 <style>
-@import "@void/md/theme-content.css";
-
-.void-md h1 {
-  width: fit-content;
-}
-
-.void-md pre.shiki.shiki-themes {
-  --shiki-light-bg: var(--vmd-bg-soft);
-}
+@import "@/styles/article-content.css";
 </style>

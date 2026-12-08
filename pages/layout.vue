@@ -15,15 +15,9 @@ import Header from "@/components/Header.vue";
 
 <style>
 @import "tailwindcss";
+@import "@/styles/site-theme.css";
 @source not "../build";
-
-:root {
-  color-scheme: light dark;
-}
-
-body {
-  @apply bg-white text-black dark:bg-zinc-950 dark:text-zinc-100;
-}
+@source not "../editor";
 
 .site-shell:has(.journal-list) {
   min-height: 100dvh;
@@ -55,10 +49,5 @@ body {
   .site-shell:has(.journal-list) .site-content {
     gap: 0.75rem;
   }
-}
-
-::selection {
-  background: #49e673;
-  color: #871f6f;
 }
 </style>

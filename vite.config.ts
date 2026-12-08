@@ -21,6 +21,8 @@ const taskCacheInput = [
   "!.cloudflare/**",
   "!.agents",
   "!.agents/**",
+  "!editor",
+  "!editor/**",
   "!dist",
   "!dist/**",
 ];
