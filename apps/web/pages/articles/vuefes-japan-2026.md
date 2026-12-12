@@ -1,7 +1,7 @@
 ---
 title: Vue Fes Japan 2026に行ってきた！
 description: 学生支援制度でVue Fes Japan 2026に行った話
-date: 2026-12-10
+date: 2026-12-12
 location: Tokyo
 tags: [vue, event]
 ---
