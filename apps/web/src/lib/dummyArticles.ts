@@ -5,6 +5,10 @@ export const DUMMY_ARTICLE_COUNT = 10;
 export const DUMMY_ARTICLE_BASE_PATH = "/articles/dummy";
 export const DUMMY_POSTS_API_URL = `https://dummyjson.com/posts?limit=${DUMMY_ARTICLE_COUNT}&select=id,title,body,tags`;
 
+export function canShowDummyArticles(articleCount: number): boolean {
+  return articleCount <= DUMMY_ARTICLE_THRESHOLD;
+}
+
 export interface DummyArticleItem {
   id: number;
   title: string;

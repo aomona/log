@@ -14,8 +14,8 @@ import {
   toggleTagFilter,
 } from "@/lib/articleSearch";
 import {
+  canShowDummyArticles,
   DUMMY_ARTICLE_COUNT,
-  DUMMY_ARTICLE_THRESHOLD,
   fetchDummyArticles,
   type DummyArticleItem,
 } from "@/lib/dummyArticles";
@@ -48,7 +48,7 @@ const realArticles: ArticleItem[] = [...pages]
     return article;
   });
 
-const canUseDummyArticles = realArticles.length < DUMMY_ARTICLE_THRESHOLD;
+const canUseDummyArticles = canShowDummyArticles(realArticles.length);
 const dummyArticles = ref<DummyArticleItem[]>([]);
 const dummyVisible = ref(false);
 const dummyLoading = ref(false);

@@ -1,12 +1,27 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
+  canShowDummyArticles,
   clearDummyArticleCache,
   DUMMY_ARTICLE_COUNT,
+  DUMMY_ARTICLE_THRESHOLD,
   DUMMY_POSTS_API_URL,
   fetchDummyArticleById,
   fetchDummyArticles,
   getCachedDummyArticle,
 } from "@/lib/dummyArticles";
+
+describe("canShowDummyArticles", () => {
+  it("returns true when total article count is 10 or fewer", () => {
+    expect(canShowDummyArticles(0)).toBe(true);
+    expect(canShowDummyArticles(DUMMY_ARTICLE_THRESHOLD - 1)).toBe(true);
+    expect(canShowDummyArticles(DUMMY_ARTICLE_THRESHOLD)).toBe(true);
+  });
+
+  it("returns false when total article count exceeds 10", () => {
+    expect(canShowDummyArticles(DUMMY_ARTICLE_THRESHOLD + 1)).toBe(false);
+    expect(canShowDummyArticles(25)).toBe(false);
+  });
+});
 
 describe("fetchDummyArticles", () => {
   beforeEach(() => {
