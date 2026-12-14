@@ -1,5 +1,5 @@
 <template>
-  <article class="void-md w-full">
+  <article class="void-md w-full max-w-3xl mx-auto">
     <slot />
   </article>
 </template>
