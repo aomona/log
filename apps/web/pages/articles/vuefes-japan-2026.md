@@ -18,7 +18,7 @@ Vue Fes Japan 2026に学生支援制度を使って行ってきました。
 
 ## Vue Fesについて
 
-![download](https://editor.log.aomona.me/images/articles/vuefes-japan-2026/20261214-7125ad81e0f9.jpg)
+![Vue Fes Japan 2026 会場の様子](https://editor.log.aomona.me/images/articles/vuefes-japan-2026/20261214-7125ad81e0f9.jpg)
 
 Vue Fesは、**日本最大級のVue.jsおよび周辺エコシステム（Vite、VoidZeroなど）をテーマにしたカンファレンス**です。
 
@@ -36,7 +36,7 @@ Vue Fesは、**日本最大級のVue.jsおよび周辺エコシステム（Vite�
 
 ## 学生支援スポンサーセッション・ランチ会
 
-![2026 10 24 VO 3306 naito](https://editor.log.aomona.me/images/articles/vuefes-japan-2026/20261214-6ce495681cab.jpg)
+![学生支援スポンサーセッションの様子](https://editor.log.aomona.me/images/articles/vuefes-japan-2026/20261214-6ce495681cab.jpg)
 
 さて、お昼休憩の時間がやってきました。
 
