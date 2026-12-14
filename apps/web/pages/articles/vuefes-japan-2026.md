@@ -1,7 +1,7 @@
 ---
 title: Vue Fes Japan 2026に行ってきた！
 description: 学生支援制度でVue Fes Japan 2026に行った話
-date: 2026-12-12
+date: 2026-12-14
 location: Tokyo
 tags: [vue, event]
 ---
@@ -17,6 +17,8 @@ Vue Fes Japan 2026に学生支援制度を使って行ってきました。
 こちらの記事はその参加記です。
 
 ## Vue Fesについて
+
+![download](https://editor.log.aomona.me/images/articles/vuefes-japan-2026/20261214-7125ad81e0f9.jpg)
 
 Vue Fesは、**日本最大級のVue.jsおよび周辺エコシステム（Vite、VoidZeroなど）をテーマにしたカンファレンス**です。
 
@@ -34,15 +36,21 @@ Vue Fesは、**日本最大級のVue.jsおよび周辺エコシステム（Vite�
 
 ## 学生支援スポンサーセッション・ランチ会
 
+![2026 10 24 VO 3306 naito](https://editor.log.aomona.me/images/articles/vuefes-japan-2026/20261214-6ce495681cab.jpg)
+
 ## 印象に残ったセッション
 
 ### Vue で書く 空間コンピューティング、TresJS と WebXR を使ったXR デバイスのフロントエンド開発
+
+![TresJSとWebXRのデモ](https://editor.log.aomona.me/images/articles/vuefes-japan-2026/20261214-425233cefd42.jpg)
 
 WebXRの役目, 3Dの描画の基礎から、Three.js, そしてそれをVueで書きやすくするTresJSの紹介といった内容でした。  
 React版のReact Three Fiberは知っていたのですが、Vue版があるのは知らなかったので、機会があればぜひ使ってみたいです。  
 [スライド](https://speakerdeck.com/hiranuma/vue-de-kaku-kuukan-tresjs-to-webxr-o-tsukata-xr-debaisu-no-furonto-endo-kaihatsu)
 
 ### サーバーサイドフレームワークの未来を語る── Nitro / Hono / Elysia と辿る「過去・現在・未来」
+
+![Nitro・Hono・Elysiaのパネルディスカッション](https://editor.log.aomona.me/images/articles/vuefes-japan-2026/20261214-aded7a2e64b3.jpg)
 
 あ、あのsaltyaomさんが目の前に！？！？！  
 いつもXで見ていたので本人を見れて嬉しかったです。  
