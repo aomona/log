@@ -197,7 +197,7 @@ watch([() => props.progress, () => props.articles.length], followProgress, { flu
 <template>
   <nav
     aria-label="記事の時系列"
-    class="flex min-h-0 w-17 shrink-0 items-center sm:w-31 lg:absolute lg:inset-y-0 lg:right-2 lg:w-32 xl:right-8"
+    class="flex min-h-0 shrink-0 flex-col justify-center lg:absolute lg:inset-y-0 lg:right-0 xl:right-8"
   >
     <p :id="timelineHelpId" class="sr-only">
       上下の矢印キーで記事を選びます。Homeで最新、Endで最古の記事へ移動できます。
@@ -229,10 +229,10 @@ watch([() => props.progress, () => props.articles.length], followProgress, { flu
             :aria-current="tick.index === props.active ? 'true' : undefined"
             :aria-describedby="tick.index === props.active ? timelineHelpId : undefined"
             :aria-label="`${tick.fullDateLabel} ${tick.title}`"
-            class="flex min-h-6 w-full cursor-pointer items-center gap-1 rounded py-0.5 text-left text-[0.6875rem] leading-none whitespace-nowrap tabular-nums text-zinc-600 hover:text-zinc-950 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-700 [@media(pointer:coarse)]:min-h-10 forced-colors:focus-visible:outline-[Highlight] dark:focus-visible:outline-sky-300 aria-current:font-semibold aria-current:text-zinc-950 sm:gap-2 sm:text-xs dark:text-zinc-300 dark:hover:text-white dark:aria-current:text-white"
+            class="flex min-h-6 w-full cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-left text-[0.6875rem] leading-none whitespace-nowrap tabular-nums text-zinc-600 hover:text-zinc-950 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-700 [@media(pointer:coarse)]:min-h-10 forced-colors:focus-visible:outline-[Highlight] dark:focus-visible:outline-sky-300 aria-current:font-semibold aria-current:text-zinc-950 sm:gap-2 sm:text-xs dark:text-zinc-300 dark:hover:text-white dark:aria-current:text-white"
             @click="emit('select', tick.index)"
           >
-            <span aria-hidden="true" class="relative w-4 shrink-0 sm:w-7">
+            <span aria-hidden="true" class="relative w-4 shrink-0">
               <span
                 class="absolute top-1/2 right-0 -translate-y-1/2 rounded-full bg-zinc-950 forced-colors:border forced-colors:border-[CanvasText] forced-colors:bg-[CanvasText] dark:bg-white"
                 :class="{
@@ -262,6 +262,12 @@ watch([() => props.progress, () => props.articles.length], followProgress, { flu
           </button>
         </li>
       </TransitionGroup>
+    </div>
+    <div
+      aria-hidden="true"
+      class="pointer-events-none invisible flex h-0 items-center gap-1 overflow-hidden px-1 text-[0.6875rem] leading-none font-semibold whitespace-nowrap tabular-nums select-none after:content-['88/88/88'] sm:gap-2 sm:text-xs sm:after:content-['8888年88月88日']"
+    >
+      <span class="w-4 shrink-0"></span>
     </div>
   </nav>
 </template>
