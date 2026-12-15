@@ -3,7 +3,6 @@ import { Link, useRouter } from "@void/vue";
 import { onMounted, onUnmounted, ref, useId, watch } from "vue";
 import { searchQuery, setSearchQuery, syncSearchFromUrl } from "@/lib/articleSearch";
 
-const avatarPath = import.meta.env.DEV ? "/public" : "";
 const searchId = useId();
 const router = useRouter();
 const inputValue = ref(searchQuery.value);
@@ -94,9 +93,9 @@ onUnmounted(() => {
       >
         <span>log.</span>
         <picture class="size-7 shrink-0">
-          <source :srcset="`${avatarPath}/avatar.avif`" type="image/avif" />
+          <source srcset="/avatar.avif" type="image/avif" />
           <img
-            :src="`${avatarPath}/avatar.jpg`"
+            src="/avatar.jpg"
             alt=""
             width="28"
             height="28"
