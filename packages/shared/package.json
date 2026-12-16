@@ -10,6 +10,6 @@
     "./lib/calculateMinutesToRead": "./src/lib/calculateMinutesToRead.ts"
   },
   "dependencies": {
-    "@void/md": "1.13.1"
+    "@void/md": "1.14.0"
   }
 }
